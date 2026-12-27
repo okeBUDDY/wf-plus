@@ -272,6 +272,9 @@ fn startup(o: &Options, art: art::Art) -> Result<(Cx, App), String> {
     // state hashes) keep the fixed seed.
     if !o.headless && o.screenshot.is_none() && o.hash_log.is_none() {
         cx.rng.srand(clock_seed());
+        if let Some(bgm) = &cx.assets.bgm {
+            bgm.seed(clock_seed());
+        }
     }
     #[cfg(not(target_arch = "wasm32"))]
     game::time::set_utc_offset(platform::sdl::local_utc_offset());

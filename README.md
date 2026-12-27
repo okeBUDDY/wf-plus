@@ -105,7 +105,9 @@ searched folders meanwhile (the browser finishing the download) is used in
 place, as above.
 
 Music is `bgm.seq`, `bgm.ogg` or `bgm.wav` next to `data.bin`, as in the
-original (in the home folder when the data comes from a zip).
+original (in the home folder when the data comes from a zip). The piece names
+in a `bgm.seq` are read as UTF-8, and their folders may be written with `/` or
+`\` on every platform.
 
 Settings (`wf.ini`), the score table (`wf.sco`, the original's format) and
 replays (`rec/*.rec`, the original's format) live in the home folder:

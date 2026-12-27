@@ -35,6 +35,13 @@ pub enum Music {
 }
 
 impl Music {
+    /// Seeds a .seq's random picks.
+    pub fn seed(&self, seed: u32) {
+        if let Music::Seq(d) = self {
+            d.seed(seed);
+        }
+    }
+
     /// g_bgm.Load: bgm.seq, else bgm.ogg, else bgm.wav, in `dir`. Files
     /// are read through the platform (on Android a relative `dir` is in
     /// the APK's assets).
@@ -43,7 +50,7 @@ impl Music {
         let seq = dir.join("bgm.seq");
         if read(&seq).is_ok() {
             match seq::SeqData::load(&seq) {
-                Ok(d) => return Some(Music::Seq(Arc::new(d))),
+                Ok(d) => return Some(Music::Seq(d)),
                 Err(e) => crate::log::warn(&format!("{}: {e}", seq.display())),
             }
         }
@@ -96,6 +103,34 @@ struct Voice {
     fade: Option<Fade>,
     /// A .seq: where the next piece comes from.
     seq: Option<Box<seq::SeqPlayer>>,
+    /// What follows `samples`: the same again or a .seq's next piece, found
+    /// at the last frame, which runs into its first.
+    next: Option<Arc<Vec<f32>>>,
+}
+
+impl Voice {
+    /// What plays after `samples`, if anything.
+    fn following(&mut self, samples: &Arc<Vec<f32>>) -> Option<Arc<Vec<f32>>> {
+        let next = match &mut self.seq {
+            // CSndFileSEQ::Read: on to the next piece; at the end, a
+            // looping channel starts the music again (Seek(0)).
+            Some(player) => {
+                let mut next = player.next_piece();
+                if next.is_none() && self.looping {
+                    player.rewind();
+                    next = player.next_piece();
+                }
+                next
+            }
+            None => self.looping.then(|| samples.clone()),
+        };
+        let next = next.filter(|n| n.len() >= 2);
+        if next.is_none() {
+            // The end: nothing is asked for again.
+            (self.seq, self.looping) = (None, false);
+        }
+        next
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -141,6 +176,18 @@ impl Mixer {
             'piece: while let Some(samples) = v.samples.clone() {
                 let src_frames = samples.len() / 2;
                 for f in start..frames {
+                    let i = v.pos as usize;
+                    if i + 1 >= src_frames && v.next.is_none() {
+                        v.next = v.following(&samples);
+                    }
+                    if i >= src_frames {
+                        // The next piece starts at this frame: the outer
+                        // loop builds a new range from it.
+                        v.pos -= src_frames as f64;
+                        v.samples = v.next.take();
+                        start = f;
+                        continue 'piece;
+                    }
                     if let Some(fade) = &mut v.fade {
                         fade.elapsed += dt;
                         if fade.elapsed >= fade.time {
@@ -155,44 +202,15 @@ impl Mixer {
                             v.volume = fade.from + fade.delta * fade.elapsed / fade.time;
                         }
                     }
-                    let mut i = v.pos as usize;
-                    if i + 1 >= src_frames {
-                        if let Some(player) = &mut v.seq {
-                            // CSndFileSEQ::Read: on to the next piece; at
-                            // the end, a looping channel starts the music
-                            // again (Seek(0)).
-                            let mut next = player.next_piece();
-                            if next.is_none() && v.looping {
-                                player.rewind();
-                                next = player.next_piece();
-                            }
-                            match next {
-                                Some(n) if n.len() >= 4 => {
-                                    v.pos = (v.pos - src_frames as f64).max(0.0);
-                                    v.samples = Some(n);
-                                    // The next piece starts at this frame: the
-                                    // outer loop builds a new range from it.
-                                    start = f;
-                                    continue 'piece;
-                                }
-                                _ => {
-                                    v.samples = None;
-                                    break 'piece;
-                                }
-                            }
-                        }
-                        if v.looping && src_frames > 0 {
-                            v.pos -= src_frames as f64;
-                            i = v.pos.max(0.0) as usize;
-                        } else {
-                            v.samples = None;
-                            break 'piece;
-                        }
-                    }
                     let frac = (v.pos - i as f64) as f32;
-                    let j = (i + 1).min(src_frames - 1);
-                    let l = samples[2 * i] + (samples[2 * j] - samples[2 * i]) * frac;
-                    let r = samples[2 * i + 1] + (samples[2 * j + 1] - samples[2 * i + 1]) * frac;
+                    let [l0, r0] = [samples[2 * i], samples[2 * i + 1]];
+                    let [l1, r1] = match &v.next {
+                        _ if i + 1 < src_frames => [samples[2 * i + 2], samples[2 * i + 3]],
+                        Some(n) => [n[0], n[1]],
+                        None => [l0, r0],
+                    };
+                    let l = l0 + (l1 - l0) * frac;
+                    let r = r0 + (r1 - r0) * frac;
                     let g = gain(v.volume * group_volume[v.group]);
                     out[2 * f] += l * g * pl;
                     out[2 * f + 1] += r * g * pr;
@@ -249,6 +267,7 @@ impl SoundSystem {
                     pan: 0.0,
                     fade: None,
                     seq: None,
+                    next: None,
                 };
             }
         });
@@ -261,7 +280,10 @@ impl SoundSystem {
             Music::Sound(s) => self.play(channel, s, looping, volume),
             Music::Seq(d) => {
                 let mut player = seq::SeqPlayer::new(d.clone(), self.seq_flags.clone());
-                let Some(first) = player.next_piece() else { return };
+                let Some(first) = player.next_piece() else {
+                    // Nothing to play: what the channel played still ends.
+                    return self.stop_channel(channel);
+                };
                 self.with(|s| {
                     if let Some(v) = s.voices.get_mut(channel) {
                         *v = Voice {
@@ -274,6 +296,7 @@ impl SoundSystem {
                             pan: 0.0,
                             fade: None,
                             seq: Some(Box::new(player)),
+                            next: None,
                         };
                     }
                 });
@@ -281,10 +304,16 @@ impl SoundSystem {
         }
     }
 
-    /// Publishes g_seq_flags to the music.
-    pub fn set_seq_flags(&self, flags: &[u8; 8]) {
-        for (f, &v) in self.seq_flags.iter().zip(flags) {
-            f.store(v, std::sync::atomic::Ordering::Relaxed);
+    /// Sets one of g_seq_flags. Only what the game sets is written: the
+    /// music may keep values of its own in the others.
+    pub fn set_seq_flag(&self, flag: usize, value: u8) {
+        self.seq_flags[flag].store(value, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// ClearSeqFlags.
+    pub fn clear_seq_flags(&self) {
+        for i in 0..self.seq_flags.len() {
+            self.set_seq_flag(i, 0);
         }
     }
 
@@ -381,5 +410,25 @@ mod tests {
         system.play(1, &sound, true, 1.0);
         system.mixer().mix(&mut out);
         assert!((out[0] - 0.5 * 10f32.powf(-1.25)).abs() < 1e-4, "half level is -25 dB");
+    }
+
+    /// Music that repeats plays every frame, also over the join.
+    #[test]
+    fn loops_without_a_gap() {
+        let ramp: Vec<f32> = (0..5).flat_map(|i| [i as f32 / 8.0; 2]).collect();
+        let play = |rate: u32, looping: bool| {
+            let system = SoundSystem::new(1);
+            system.play(0, &SoundBuffer { samples: Arc::new(ramp.clone()), rate, group: 0 }, looping, 1.0);
+            let mut out = [0.0; 2 * 12];
+            // In two parts: a join may fall between them.
+            let (a, b) = out.split_at_mut(2 * 5);
+            system.mixer().mix(a);
+            system.mixer().mix(b);
+            out.chunks(2).map(|f| (f[0] * 16.0).round() as i32).collect::<Vec<_>>()
+        };
+        assert_eq!(play(OUTPUT_RATE, true), [0, 2, 4, 6, 8, 0, 2, 4, 6, 8, 0, 2]);
+        assert_eq!(play(OUTPUT_RATE, false), [0, 2, 4, 6, 8, 0, 0, 0, 0, 0, 0, 0]);
+        // At half the rate the last frame runs into the first.
+        assert_eq!(play(OUTPUT_RATE / 2, true), [0, 1, 2, 3, 4, 5, 6, 7, 8, 4, 0, 1]);
     }
 }

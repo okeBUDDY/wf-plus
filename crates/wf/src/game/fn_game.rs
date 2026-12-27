@@ -97,7 +97,7 @@ pub fn reset_game(cx: &mut Cx) {
 
 /// ClearSeqFlags (0x40ea20).
 pub fn clear_seq_flags(cx: &mut Cx) {
-    cx.seq_flags = [0; 8];
+    cx.sound.clear_seq_flags();
 }
 
 impl FnGameState {
@@ -151,8 +151,8 @@ impl FnGame {
     /// SetSeqFlags (0x41c170).
     fn set_seq_flags(cx: &mut Cx) {
         clear_seq_flags(cx);
-        cx.seq_flags[0] = 1;
-        cx.seq_flags[4] = cx.fn_game.bgm_mode as u8;
+        cx.sound.set_seq_flag(0, 1);
+        cx.sound.set_seq_flag(4, cx.fn_game.bgm_mode as u8);
     }
 
     fn title() -> Box<dyn Stage> {
@@ -192,7 +192,7 @@ impl Stage for FnGame {
             }
             FnGameState::MODE_REPLAY => cx.fn_game.flags |= FnGameState::PLAYBACK | FnGameState::REPLAY_LIST,
             FnGameState::MODE_DEMO => {
-                cx.sound.mute_group(true, Some(sounds::SOUND_MUSIC));
+                cx.sound.mute_group(true, None);
                 cx.fn_game.flags |= FnGameState::PLAYBACK;
                 return true;
             }
@@ -411,9 +411,8 @@ impl Stage for FnGame {
         cx.fn_game.pressed = p;
         if cx.fn_game.flags & FnGameState::MUSIC != 0 {
             let seconds = (cx.game.timer / 60).min(127);
-            cx.seq_flags[3] = seconds as u8;
+            cx.sound.set_seq_flag(3, seconds as u8);
         }
-        cx.sound.set_seq_flags(&cx.seq_flags);
         actor::move_all(cx);
         if let Some(hook) = cx.frame_hook {
             hook(cx);

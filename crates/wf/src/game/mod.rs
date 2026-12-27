@@ -85,6 +85,8 @@ pub struct Cx {
     /// The other arena mode's table (wf-hd.sco or wf.sco), swapped
     /// with `scores` by `select_scores`.
     pub scores_alt: score_table::ScoreTable,
+    /// Ticks the broken score file's notice still shows on the title.
+    pub score_notice: u16,
     /// g_fn_option's settings.
     pub options: fn_option::OptionState,
     /// What fnGame asked of its HUD.
@@ -149,6 +151,7 @@ impl Cx {
             profile: Default::default(),
             scores: Default::default(),
             scores_alt: Default::default(),
+            score_notice: 0,
             options: Default::default(),
             hud: Default::default(),
             seq_flags: [0; 8],
@@ -338,6 +341,26 @@ pub(crate) mod tests {
         assert!(last >= 1536, "{last}");
         actor::move_all(&mut cx);
         assert_eq!(cx.actors.get(last).flags, 0, "dead and free");
+    }
+
+    /// The broken score file is said on the title for ten seconds.
+    #[test]
+    fn a_broken_score_file_is_announced() {
+        let dir = std::env::temp_dir().join(format!("wf-broken-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("wf.sco");
+        std::fs::write(&path, b"nonsense").unwrap();
+        let mut cx = cx();
+        let mut profile = profile::Profile::default();
+        cx.scores.init(path.clone(), &mut profile);
+        assert!(!cx.scores.load());
+        assert!(cx.scores.broken);
+        cx.draw.reset();
+        cx.draw.menu = true;
+        guide::draw(&mut cx);
+        assert!(!cx.draw.draws.is_empty() && !cx.scores.broken && cx.score_notice > 500);
+        assert!(cx.scores.load(), "made anew");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

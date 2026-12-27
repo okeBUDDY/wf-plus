@@ -10,8 +10,8 @@ use sdl3::gamepad::{Axis, Button, Gamepad};
 use sdl3::keyboard::Scancode;
 
 pub struct Platform {
-    _sdl: sdl3::Sdl,
-    _video: sdl3::VideoSubsystem,
+    sdl: sdl3::Sdl,
+    video: sdl3::VideoSubsystem,
     gamepad_sys: Option<sdl3::GamepadSubsystem>,
     gamepads: Vec<Gamepad>,
     audio_sys: Option<sdl3::AudioSubsystem>,
@@ -23,6 +23,15 @@ pub struct Platform {
     /// The kind of the gamepad used last.
     pad_style: super::PadStyle,
     mouse_inside: bool,
+    /// How far the mouse has moved since the last key or gamepad press.
+    mouse_travel: f32,
+    pointer_hidden: bool,
+    /// As the game was last told.
+    minimized: bool,
+    /// The window has the focus, by its events.
+    focused: bool,
+    /// The screen is kept on (SDL's state from the start).
+    keep_awake: bool,
     wheel: f32,
     /// Android's Back was pressed since the last input read.
     #[cfg(target_os = "android")]
@@ -294,8 +303,8 @@ impl Platform {
         crate::log::breadcrumb(&format!("platform: window {pw}x{ph}, panel max {:?} Hz", super::max_refresh()));
         Ok(Platform {
             title: title.to_string(),
-            _sdl: sdl,
-            _video: video,
+            sdl,
+            video,
             gamepad_sys,
             gamepads: Vec::new(),
             audio_sys,
@@ -308,6 +317,11 @@ impl Platform {
             last_device: if cfg!(target_os = "android") { Device::Touch } else { Device::Keyboard },
             pad_style: Default::default(),
             mouse_inside: false,
+            mouse_travel: 0.0,
+            pointer_hidden: false,
+            minimized: false,
+            focused: true,
+            keep_awake: true,
             wheel: 0.0,
             #[cfg(target_os = "android")]
             back_pressed: Default::default(),
@@ -382,8 +396,14 @@ impl Platform {
                 SdlEvent::AppLowMemory { .. } => crate::log::breadcrumb("SDL low memory"),
                 SdlEvent::Window { win_event, .. } => match win_event {
                     WindowEvent::DisplayChanged(_) => note_display_size(&self.window),
-                    WindowEvent::FocusGained => out.push(Event::Focus(true)),
-                    WindowEvent::FocusLost => out.push(Event::Focus(false)),
+                    WindowEvent::FocusGained => {
+                        self.focused = true;
+                        out.push(Event::Focus(true));
+                    }
+                    WindowEvent::FocusLost => {
+                        self.focused = false;
+                        out.push(Event::Focus(false));
+                    }
                     WindowEvent::PixelSizeChanged(w, h) | WindowEvent::Resized(w, h) => {
                         let _ = (w, h);
                         let (w, h) = self.window.size_in_pixels();
@@ -409,26 +429,37 @@ impl Platform {
                 // the next input read.
                 #[cfg(target_os = "android")]
                 SdlEvent::KeyDown { scancode: Some(Scancode::AcBack), .. } => self.back_pressed.set(true),
-                SdlEvent::KeyDown { repeat: false, .. } => self.last_device = Device::Keyboard,
+                SdlEvent::KeyDown { repeat: false, .. } => {
+                    self.last_device = Device::Keyboard;
+                    self.mouse_travel = 0.0;
+                }
                 SdlEvent::MouseMotion { xrel, yrel, .. } => {
                     self.mouse_inside = true;
+                    self.mouse_travel += xrel.abs() + yrel.abs();
                     if xrel.abs() + yrel.abs() > 2.0 {
                         self.last_device = Device::Mouse;
                     }
                 }
-                SdlEvent::MouseButtonDown { .. } => self.last_device = Device::Mouse,
+                SdlEvent::MouseButtonDown { .. } => {
+                    self.last_device = Device::Mouse;
+                    self.mouse_travel = f32::MAX;
+                }
                 SdlEvent::MouseWheel { y, .. } => {
                     self.wheel += y;
                     self.last_device = Device::Mouse;
                 }
                 SdlEvent::GamepadButtonDown { which, .. } => {
                     self.last_device = Device::Gamepad;
+                    self.mouse_travel = 0.0;
                     if let Some(pad) = self.gamepads.iter().find(|p| p.id().ok() == Some(which)) {
                         self.pad_style = pad_style(pad);
                     }
                 }
                 SdlEvent::GamepadTouchpadDown { .. } => self.last_device = Device::Gamepad,
-                SdlEvent::GamepadAxisMotion { value, .. } if value.unsigned_abs() > 16000 => self.last_device = Device::Gamepad,
+                SdlEvent::GamepadAxisMotion { value, .. } if value.unsigned_abs() > 16000 => {
+                    self.last_device = Device::Gamepad;
+                    self.mouse_travel = 0.0;
+                }
                 SdlEvent::FingerDown { finger_id, x, y, .. } => {
                     self.last_device = Device::Touch;
                     self.fingers.retain(|f| f.id != finger_id);
@@ -445,7 +476,63 @@ impl Platform {
                 _ => {}
             }
         }
+        // The state rather than its events: a window comes back restored,
+        // maximised or fullscreen. (Android has its background events.)
+        let minimized = cfg!(not(target_os = "android")) && self.window.is_minimized();
+        if minimized != self.minimized {
+            self.minimized = minimized;
+            out.push(Event::Minimized(minimized));
+        }
+        self.update_awake();
         out
+    }
+
+    /// Keeps the screen on only while the window is active, as 1.08 did
+    /// (WM_SYSCOMMAND, 0x40cf30). Android does this by itself.
+    fn update_awake(&mut self) {
+        let awake = cfg!(target_os = "android") || (self.focused && !self.minimized);
+        if awake != self.keep_awake {
+            self.keep_awake = awake;
+            let done = if awake { self.video.disable_screen_saver() } else { self.video.enable_screen_saver() };
+            let what = if awake { "kept on" } else { "may sleep" };
+            crate::log::breadcrumb(&format!("screen {what} ({})", if done.is_ok() { "ok" } else { "failed" }));
+        }
+    }
+
+    /// Hides the mouse pointer over a fullscreen or borderless window while
+    /// a game is `playing`, as 1.08 did (Graphics::ClipCursor 0x405350),
+    /// until the mouse moves; the next key or gamepad press hides it again.
+    /// Unlike 1.08 it is never kept inside the window: the menus use it.
+    pub fn update_pointer(&mut self, playing: bool) {
+        let fullscreen = self.window.fullscreen_state() != sdl3::video::FullscreenType::Off;
+        let hide = playing && fullscreen && self.mouse_travel <= 2.0;
+        if hide != self.pointer_hidden {
+            self.pointer_hidden = hide;
+            self.sdl.mouse().show_cursor(!hide);
+        }
+    }
+
+    /// Where the window is, to reopen it there; None when it is not a
+    /// plain window, or the system does not tell (Wayland, Android).
+    pub fn position(&self) -> Option<(i32, i32)> {
+        let w = &self.window;
+        let plain = w.fullscreen_state() == sdl3::video::FullscreenType::Off && !w.is_minimized() && !w.is_maximized();
+        (plain && self.places_windows()).then(|| w.position())
+    }
+
+    /// Moves the window to `x`, `y`, unless its title bar would be out of
+    /// reach there (a display that is gone).
+    pub fn set_position(&mut self, x: i32, y: i32) {
+        let (w, _) = self.window.size();
+        let displays = self.video.displays().unwrap_or_default();
+        let areas: Vec<[i32; 4]> = displays.iter().filter_map(|d| d.get_usable_bounds().ok()).map(|r| [r.x(), r.y(), r.width() as i32, r.height() as i32]).collect();
+        if self.places_windows() && reachable(x, y, w as i32, &areas) {
+            self.window.set_position(sdl3::video::WindowPos::Positioned(x), sdl3::video::WindowPos::Positioned(y));
+        }
+    }
+
+    fn places_windows(&self) -> bool {
+        cfg!(not(target_os = "android")) && self.video.current_video_driver() != "wayland"
     }
 
     /// The keys and gamepads held now.
@@ -492,6 +579,28 @@ impl Platform {
         raw.pad_style = self.pad_style;
         raw.window = self.window.size_in_pixels();
         raw
+    }
+}
+
+/// The top edge of a window `w` wide at `x`, `y` is in one of `areas` (left,
+/// top, width, height), with enough of it to take hold of.
+fn reachable(x: i32, y: i32, w: i32, areas: &[[i32; 4]]) -> bool {
+    const GRIP: i32 = 64;
+    areas.iter().any(|&[ax, ay, aw, ah]| {
+        let seen = x.saturating_add(w).min(ax + aw).saturating_sub(x.max(ax));
+        seen >= GRIP && y >= ay && y <= ay + ah - GRIP
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_window_reopens_only_where_it_can_be_moved() {
+        let areas = [[0, 0, 1920, 1080], [-1280, 0, 1280, 1024]];
+        let ok = |x, y| super::reachable(x, y, 1280, &areas);
+        assert!(ok(100, 100) && ok(-1200, 40) && ok(1800, 900));
+        assert!(!ok(1900, 100) && !ok(100, 1060) && !ok(100, -40) && !ok(4000, 100) && !ok(-32000, -32000));
+        assert!(!super::reachable(100, 100, 1280, &[]));
     }
 }
 

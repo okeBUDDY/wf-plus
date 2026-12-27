@@ -13,8 +13,9 @@ use web_time::Instant;
 pub const TICK: Duration = Duration::from_millis(17);
 
 /// At most this many ticks run per display frame; beyond that the game
-/// slows down instead of spiralling (a stall, a debugger).
-pub const MAX_TICKS_PER_FRAME: u32 = 8;
+/// waits, as the original does, instead of jumping ahead unseen after a
+/// stutter. Three keep the full speed down to 20 frames a second.
+pub const MAX_TICKS_PER_FRAME: u32 = 3;
 
 /// The fixed-timestep accumulator.
 pub struct FixedStep {
@@ -172,6 +173,10 @@ mod tests {
         // A long stall runs at most MAX_TICKS_PER_FRAME and drops the rest.
         assert_eq!(s.advance(t0 + Duration::from_secs(5)), MAX_TICKS_PER_FRAME);
         assert_eq!(s.alpha(), 0.0);
+        // 20 frames a second still run every tick: 1000 ms are 58.8.
+        let t1 = t0 + Duration::from_secs(5);
+        let ticks: u32 = (1..=20).map(|i| s.advance(t1 + Duration::from_millis(50 * i))).sum();
+        assert_eq!(ticks, 58);
     }
 
     #[test]

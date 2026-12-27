@@ -32,6 +32,9 @@ pub trait Game {
     fn quit(&mut self);
     /// The window got (true) or lost the focus.
     fn focus(&mut self, active: bool);
+    /// The window was minimised (true) or restored. The loop stops ticking
+    /// meanwhile.
+    fn minimized(&mut self, _on: bool) {}
     /// Input is read only while active (InputTask::IsProtected).
     fn active(&self) -> bool;
     /// Seconds of game time, for animated paints.
@@ -581,17 +584,27 @@ pub fn run_windowed(
     let mut presented: Option<Instant> = None;
     let mut frame_ms = 0.0f32;
     display.render_scale = cfg.render_scale;
+    let mut minimized = false;
     crate::log::breadcrumb("loop started");
     while game.running() {
         for event in platform.poll() {
             match event {
-                Event::Quit => game.quit(),
+                Event::Quit => {
+                    // Its last frame runs even if minimised.
+                    minimized = false;
+                    game.quit();
+                }
                 Event::Resized(w, h) => {
                     crate::log::breadcrumb(&format!("resized {w}x{h}"));
                     display.resize(w, h);
                 }
                 Event::Focus(active) => {
                     game.focus(active);
+                    step.reset();
+                }
+                Event::Minimized(on) => {
+                    minimized = on;
+                    game.minimized(on);
                     step.reset();
                 }
                 Event::Background => {
@@ -612,10 +625,11 @@ pub fn run_windowed(
         if !game.running() {
             break;
         }
-        // In the background (mobile): no ticks, no frames. On Android the
-        // next poll blocks until the app comes back. The surface itself is
-        // guarded in Display::present, whatever order the events come in.
-        if display.suspended() {
+        // Minimised, or in the background (mobile): no ticks, no frames. On
+        // Android the next poll blocks until the app comes back. The surface
+        // itself is guarded in Display::present, whatever order the events
+        // come in.
+        if display.suspended() || minimized {
             std::thread::sleep(std::time::Duration::from_millis(20));
             continue;
         }
@@ -655,6 +669,7 @@ pub fn run_windowed(
         let layout = Layout::new(snaps.cur.arena, size);
         let border = game.wants_border();
         let frame = snaps.frame(step.alpha(), &layout, border);
+        platform.update_pointer(!frame.menu);
         display.present(platform, frame);
         if let Some(e) = take_gpu_error() {
             return Err(format!("GPU error: {e}"));

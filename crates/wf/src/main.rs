@@ -388,6 +388,10 @@ impl wf_engine::app::Game for WfGame {
             self.cx.app.flags |= game::AppFlags::INACTIVE;
         }
     }
+    /// 1.08 pauses, sound and all, while minimised (WM_ACTIVATE).
+    fn minimized(&mut self, on: bool) {
+        self.app.pause(&mut self.cx, on);
+    }
     fn active(&self) -> bool {
         self.cx.app.flags & game::AppFlags::INACTIVE == 0
     }
@@ -923,6 +927,10 @@ fn run_windowed(o: &Options) -> Result<(), String> {
             (platform, display)
         }
     };
+    // Where it was left (1.08's WndPosX and WndPosY).
+    if let (Some(x), Some(y)) = (cfg.get("display.x").and_then(|v| v.parse().ok()), cfg.get("display.y").and_then(|v| v.parse().ok())) {
+        platform.set_position(x, y);
+    }
     wf_engine::app::apply_window_mode(&mut platform, &display_cfg);
     display.renderer.set_sprite_cache(game.cx.settings.sprite_cache);
     display.renderer.analytic_shapes = game.cx.settings.analytic_shapes;
@@ -950,6 +958,13 @@ fn run_windowed(o: &Options) -> Result<(), String> {
         }
         Ok(())
     })?;
+    if let (None, Some((x, y))) = (&o.screenshot, platform.position()) {
+        game.cx.port.set("display.x", x);
+        game.cx.port.set("display.y", y);
+        if let Err(e) = game.cx.port.save() {
+            log::warn(&format!("cannot save wf-plus.ini: {e}"));
+        }
+    }
     drop(display);
     log::breadcrumb("display dropped");
     Ok(())

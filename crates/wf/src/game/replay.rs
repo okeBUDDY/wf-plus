@@ -15,7 +15,10 @@ pub const OLD_VERSION: i32 = 101;
 /// The port's HD recordings: version 103's header, then the arena's
 /// width and height (u16 each). Outside 101..=103, so the original's
 /// IsReplayFile rejects them cleanly instead of misplaying them.
-pub const HD_VERSION: i32 = 1103;
+pub const HD_VERSION: i32 = 1104;
+/// HD recordings from before the boss lasers reached a wide arena's edges:
+/// the same format, played with the short lasers they were made with.
+pub const OLD_HD_VERSION: i32 = 1103;
 
 /// Reads little-endian values from a replay.
 pub struct Reader {
@@ -87,7 +90,7 @@ pub fn is_replay_file(path: &std::path::Path) -> bool {
     match wf_engine::fs::read(path) {
         Ok(b) if b.len() >= 4 => {
             let v = u32::from_le_bytes(b[0..4].try_into().unwrap());
-            (OLD_VERSION as u32..=VERSION as u32).contains(&v) || v == HD_VERSION as u32
+            (OLD_VERSION as u32..=VERSION as u32).contains(&v) || (OLD_HD_VERSION as u32..=HD_VERSION as u32).contains(&v)
         }
         _ => false,
     }
@@ -223,7 +226,7 @@ pub fn load_header(cx: &mut Cx) -> bool {
             lives = -1;
             extend_count = -1;
         }
-        VERSION | HD_VERSION => {
+        VERSION | OLD_HD_VERSION | HD_VERSION => {
             let Some(h) = r.pod::<Header>() else { return false };
             header = h;
             lives = h.lives as i32;
@@ -232,9 +235,9 @@ pub fn load_header(cx: &mut Cx) -> bool {
         }
         _ => return false,
     }
-    let arena = if version == HD_VERSION {
+    let arena = if version >= OLD_HD_VERSION {
         let (Some(w), Some(_h)) = (r.u16(), r.u16()) else { return false };
-        super::arena::Arena::hd(w as f32)
+        super::arena::Arena { long_lasers: version == HD_VERSION, ..super::arena::Arena::hd(w as f32) }
     } else {
         super::arena::Arena::CLASSIC
     };

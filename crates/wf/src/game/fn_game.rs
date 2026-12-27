@@ -312,6 +312,10 @@ impl Stage for FnGame {
                 s if s == FnGameState::CLEARED + 2 => {
                     if cx.fn_game.flags & FnGameState::PLAYBACK != 0 {
                         Self::exit(cx, 60, 60);
+                    } else if cx.game.player.is_none() && cx.game.flags & GAME_OVER != 0 {
+                        // The last ship went down with the boss. The original
+                        // starts the next stage without a player and crashes.
+                        cx.fn_game.set_state(FnGameState::GAME_OVER);
                     } else {
                         let gained = cx.global.entry.score.wrapping_sub(cx.fn_game.stage_score);
                         let stage = cx.global.stage;

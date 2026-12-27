@@ -177,7 +177,7 @@ impl Replay {
                             held = self.run_keys;
                             self.run_frames = self.run_frames.wrapping_sub(1);
                         } else {
-                            if (self.run_frames as i16) <= 0 {
+                            if self.run_frames == 0 {
                                 match (r.u16(), r.u16()) {
                                     (Some(k), Some(f)) => {
                                         self.run_keys = k;
@@ -306,4 +306,28 @@ pub fn start(cx: &mut Cx, player: Option<Aid>) {
     cx.replay.open = true;
     cx.replay.frame = 0;
     cx.replay.run_frames = 0;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A run of unchanged buttons counts up to 65,535 frames (0x415655
+    /// compares it unsigned).
+    #[test]
+    fn long_runs_play_back_as_recorded() {
+        let (z, left) = (0x10, 4);
+        let keys = |frame: i32| if frame < 40_000 { z } else { left };
+        let mut rec = Replay { mode: Mode::Record, open: true, writer: Some(Vec::new()), ..Default::default() };
+        for f in 0..40_100 {
+            rec.get_input(keys(f), 0);
+        }
+        let mut data = rec.writer.take().unwrap();
+        data.extend_from_slice(&rec.run_keys.to_le_bytes());
+        data.extend_from_slice(&rec.run_frames.to_le_bytes());
+        let mut play = Replay { mode: Mode::Play, open: true, reader: Some(Reader::new(data)), ..Default::default() };
+        for f in 0..40_100 {
+            assert_eq!(play.get_input(0, 0).0, keys(f), "frame {f}");
+        }
+    }
 }

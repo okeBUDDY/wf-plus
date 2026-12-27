@@ -534,7 +534,8 @@ impl ActorSystem {
     pub fn new() -> Self {
         let max_actors = 0x600;
         let mut a: Vec<Actor> = (0..=max_actors).map(|_| Actor::default()).collect();
-        for (i, actor) in a.iter_mut().enumerate() {
+        // Not the last slot: it keeps hit id 0, as in the original.
+        for (i, actor) in a.iter_mut().enumerate().take(max_actors) {
             actor.hit_id = i as u16;
         }
         let root = &mut a[0];
@@ -997,6 +998,19 @@ pub fn destroy_all(cx: &mut Cx) {
     }
 }
 
+/// Gives back the slots of the actors destroyed since the last [`move_all`]
+/// with a death in it. The original has no such step: MoveAll frees them
+/// only up to the highest slot destroyed in that frame, so a title that
+/// keeps restarting (no replays to show) uses the pool up.
+pub fn free_destroyed(cx: &mut Cx) {
+    // Not the root (slot 0), which is always marked as destroyed.
+    for slot in cx.actors.a.iter_mut().skip(1) {
+        if slot.flags & flags::DEAD != 0 {
+            slot.flags = 0;
+        }
+    }
+}
+
 /// Actor::Damage (0x4084b0).
 pub fn damage(cx: &mut Cx, a: Aid, amount: i32, source: Aid) -> i32 {
     let mut actor = a;
@@ -1164,8 +1178,10 @@ pub fn move_all(cx: &mut Cx) {
     }
     let last = cx.actors.last_dead;
     for i in 0..=last {
-        let slot = &mut cx.actors.a[1 + i as usize];
-        if slot.flags & flags::DEAD != 0 {
+        // Past the last actor when the pool was full.
+        if let Some(slot) = cx.actors.a.get_mut(1 + i as usize)
+            && slot.flags & flags::DEAD != 0
+        {
             slot.flags = 0;
         }
     }

@@ -69,11 +69,61 @@ fn fpatan(y: f32, x: f32) -> f32 {
     out
 }
 
+/// FPATAN, FMUL: the angle stays at full precision on the stack.
+fn fpatan_mul(y: f32, x: f32, k: f32) -> f32 {
+    let mut out = 0f32;
+    // SAFETY: as in fpatan.
+    unsafe {
+        asm!(
+            "fninit",
+            "fldcw word ptr [{cw}]",
+            "fld dword ptr [{y}]",
+            "fld dword ptr [{x}]",
+            "fpatan",
+            "fmul dword ptr [{k}]",
+            "fstp dword ptr [{o}]",
+            cw = in(reg) &CW_PC24,
+            y = in(reg) &y,
+            x = in(reg) &x,
+            k = in(reg) &k,
+            o = in(reg) &mut out,
+            out("st(0)") _, out("st(1)") _,
+        );
+    }
+    out
+}
+
+/// FSIN, FCOS and FMUL of LaserSprite::Move: (sin(a) * k, cos(a) * k).
+fn fsincos_mul(a: f32, k: f32) -> [f32; 2] {
+    let (mut s, mut c) = (0f32, 0f32);
+    // SAFETY: as in fsin.
+    unsafe {
+        asm!(
+            "fninit",
+            "fldcw word ptr [{cw}]",
+            "fld dword ptr [{a}]",
+            "fsin",
+            "fmul dword ptr [{k}]",
+            "fstp dword ptr [{s}]",
+            "fld dword ptr [{a}]",
+            "fcos",
+            "fmul dword ptr [{k}]",
+            "fstp dword ptr [{c}]",
+            cw = in(reg) &CW_PC24,
+            a = in(reg) &a,
+            k = in(reg) &k,
+            s = in(reg) &mut s,
+            c = in(reg) &mut c,
+            out("st(0)") _, out("st(1)") _,
+        );
+    }
+    [s, c]
+}
+
 /// `0x100 - (int)(atan2(dy, dx) * -162.97466f)` on the x87: the product
 /// rounded to 24 bits, then truncated.
 fn x87_angle_of(dx: f32, dy: f32) -> u16 {
-    let a = fpatan(dy, dx);
-    let p = a * -162.974_66_f32;
+    let p = fpatan_mul(dy, dx, -162.974_66);
     0x100i32.wrapping_sub(math::ftol(p)) as u16
 }
 
@@ -124,6 +174,24 @@ fn angle_of_matches_the_x87() {
         }
     }
     assert!(bad.is_empty(), "{} inputs differ: {:?}", bad.len(), &bad[..bad.len().min(8)]);
+}
+
+/// Positions between pixels, where rounding the angle before the product
+/// shows (about 1 in 150,000), and the beam's tip at any angle.
+#[test]
+fn angle_and_beam_products_round_once() {
+    let mut rng = 1u32;
+    let mut next = |range: f32| {
+        rng = rng.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (rng >> 8) as f32 / 16_777_216.0 * range - range * 0.5
+    };
+    let (mut angles, mut tips) = (0, 0);
+    for _ in 0..3_000_000 {
+        let (dx, dy, a) = (next(1280.0), next(960.0), next(6.25));
+        angles += (math::angle_of(dx, dy) != x87_angle_of(dx, dy)) as u32;
+        tips += (super::actor::player::laser_tip(a).map(f32::to_bits) != fsincos_mul(a, 140.0).map(f32::to_bits)) as u32;
+    }
+    assert_eq!((angles, tips), (0, 0));
 }
 
 #[test]

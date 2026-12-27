@@ -42,13 +42,17 @@ impl Transform {
     /// `MultiplyTransform(out, a, b)`: out = b x a in the original's naming
     /// (row-vector convention: apply `a` after `b`... see 0x4023d0).
     pub fn multiply(a: &Transform, b: &Transform) -> Transform {
-        let mut p = [[0.0f32; 3]; 3];
-        for (r, row) in p.iter_mut().enumerate() {
-            for (c, v) in row.iter_mut().enumerate() {
-                *v = b.m[r][0] * a.m[0][c] + b.m[r][1] * a.m[1][c] + b.m[r][2] * a.m[2][c];
-            }
+        let t = |r: usize, c: usize, i: usize| b.m[r][i] * a.m[i][c];
+        let s = |r: usize, c: usize, o: [usize; 3]| t(r, c, o[0]) + t(r, c, o[1]) + t(r, c, o[2]);
+        // The compiled code adds each element's products in its own order,
+        // which decides the last bit.
+        Transform {
+            m: [
+                [s(0, 0, [1, 0, 2]), s(0, 1, [1, 2, 0]), s(0, 2, [1, 2, 0])],
+                [s(1, 0, [2, 0, 1]), s(1, 1, [2, 1, 0]), s(1, 2, [2, 1, 0])],
+                [s(2, 0, [1, 2, 0]), s(2, 1, [0, 2, 1]), s(2, 2, [0, 2, 1])],
+            ],
         }
-        Transform { m: p }
     }
 
     /// `RotateTransformZ`: rotates by `radians` (applied after the current
@@ -68,5 +72,20 @@ impl Transform {
             self.m[0][0] * x + self.m[1][0] * y + self.m[2][0],
             self.m[0][1] * x + self.m[1][1] * y + self.m[2][1],
         ]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A product as 1.08's code (0x4023d0) computes it, to the last bit.
+    #[test]
+    fn products_round_as_the_original() {
+        let t = |m: [[u32; 3]; 3]| Transform { m: m.map(|r| r.map(f32::from_bits)) };
+        let a = t([[0x3e892894, 0x3f76a4ab, 0], [0xbf76a4ab, 0x3e892894, 0], [0x42fd451b, 0x410b6552, 0x3f800000]]);
+        let b = t([[0x3e740ce1, 0x3f789f86, 0], [0xbf789f86, 0x3e740ce1, 0], [0xc06e82fb, 0xbe80a5e0, 0x3f800000]]);
+        let product = [[0xbf5f3104, 0x3efac574, 0], [0xbefac574, 0xbf5f3104, 0], [0x42fbc1e5, 0x40a1bd97, 0x3f800000]];
+        assert_eq!(Transform::multiply(&a, &b).m.map(|r| r.map(f32::to_bits)), product);
     }
 }

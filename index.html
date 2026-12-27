@@ -110,6 +110,7 @@
   window.wfFatal = (msg) => {
     if (window.wfFailed) return;
     window.wfFailed = window.failed = String(msg);
+    if (window.wfAwake) window.wfAwake.release();
     for (const id of ['loading', 'pick', 'go']) $(id).hidden = true;
     $('screen').hidden = true;
     $('front').hidden = false;
@@ -143,7 +144,7 @@ try {
 
 // The wasm module's size, written by scripts/build-web.sh (a compressed
 // download's Content-Length is not the size the stream gives).
-const WASM_SIZE = Number('6680329') || 0;
+const WASM_SIZE = Number('6702603') || 0;
 const DATA_FILES = ['data.bin', 'wf108.zip'];
 
 const $ = (id) => document.getElementById(id);
@@ -207,6 +208,19 @@ async function load() {
   await init({ module_or_path: bytes });
 }
 
+// Keeps the screen on while the game runs, as 1.08 did: a controller or a
+// replay is not always activity to the browser. The browser lets go when the
+// page is hidden (so it is asked again when it shows), and may refuse. The
+// title's EXIT reloads the page, which lets go too.
+async function keepAwake() {
+  if (!navigator.wakeLock || document.hidden || window.wfFailed) return;
+  try {
+    const lock = await navigator.wakeLock.request('screen');
+    window.wfAwake = lock;
+    if (window.wfFailed) lock.release();
+  } catch (e) { /* refused, such as on a low battery */ }
+}
+
 let started = false;
 async function start() {
   if (started || window.wfFailed) return;
@@ -245,6 +259,8 @@ async function start() {
     $('front').hidden = true;
     canvas.focus();
     window.started = true;
+    keepAwake();
+    document.addEventListener('visibilitychange', keepAwake);
   } catch (e) {
     fail(`The game could not start: ${(e && e.message) || e}`);
   }

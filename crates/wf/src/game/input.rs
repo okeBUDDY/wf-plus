@@ -488,6 +488,13 @@ impl Input {
         self.raw = raw.clone();
     }
 
+    /// Escape and F12 count for one tick, also when the next is not polled
+    /// (the window lost the focus).
+    pub fn release_system_keys(&mut self) {
+        self.quit_pressed = false;
+        self.reset_pressed = false;
+    }
+
     /// GetPressed of pad 0.
     pub fn get_pressed(&self) -> Option<i32> {
         self.pads[0].get_pressed(&self.raw)

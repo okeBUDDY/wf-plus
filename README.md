@@ -232,6 +232,10 @@ last one used picks the prompts.
   as in AUTO (STEAM DECK)). A new game played on a gamepad shows
   its controls along the bottom for its first seconds. A gamepad touchpad
   drags the ship.
+  Joysticks and arcade sticks SDL has no gamepad mapping for work too
+  (not in the browser): their first two axes and hat move, and their
+  buttons count in the device's order as A, B, X, Y, LB, RB, LT, RT, BACK,
+  START and the two stick presses.
 * Touch: drag anywhere to move the ship relative to the finger; a finger
   down shoots, and a quick tap of a second finger anywhere selects the
   weapon. Android's Back (the button or the gesture) goes back to the title

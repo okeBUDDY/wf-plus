@@ -621,6 +621,8 @@ pub enum Event {
     Quit,
     /// The window lost or got the focus.
     Focus(bool),
+    /// The window was minimised or restored (desktop).
+    Minimized(bool),
     /// The drawable size changed.
     Resized(u32, u32),
     /// The app is going to the background (mobile): its window surface is

@@ -219,7 +219,8 @@ last one used picks the prompts.
 * Mouse: the ship steers toward the pointer; left shoots, right moves
   slowly, middle selects the weapon (all rebindable). In play, a turn of
   the wheel also selects the weapon, and the back button (X1) resets to
-  the title.
+  the title. In fullscreen and borderless the pointer is hidden during a
+  game until the mouse moves.
 * Gamepad (SDL_Gamepad, hot-plugged): left stick or d-pad, with a dead zone;
   A, RB and RT shoot, B moves slowly, Y, LB and LT select the weapon (each
   action takes up to three buttons, rebindable). START pauses when GAME
@@ -281,7 +282,7 @@ title menu, like the right button, it moves to EXIT).
 | `crates/wf` | The game: deterministic state that emits a draw list each tick. |
 
 The engine owns the loop. The game advances in fixed 17 ms ticks from an
-accumulator (at most 8 per frame), exactly in the original's order and float
+accumulator (at most 3 per frame), exactly in the original's order and float
 order; the display runs uncapped by default (Mailbox or Immediate present)
 or capped (VSync on Fifo, or 60/120/144/240/custom by a sleep-then-spin
 limiter), and draws between the last two ticks' snapshots with alpha

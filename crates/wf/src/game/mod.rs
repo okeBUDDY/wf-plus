@@ -168,13 +168,14 @@ impl Cx {
         cx
     }
 
-    /// The file side of cGlobal::Initialize: the settings in `home`/wf.ini,
-    /// the scores in wf.sco and the replays in rec/.
-    pub fn open_home(&mut self, home: std::path::PathBuf) {
+    /// The file side of cGlobal::Initialize: the settings in
+    /// `settings`/wf.ini, the scores in `home`/wf.sco and the replays in
+    /// `home`/rec.
+    pub fn open_home(&mut self, home: std::path::PathBuf, settings: &std::path::Path) {
         self.home = home;
         let _ = wf_engine::fs::create_dir_all(&self.home);
-        self.profile = profile::Profile::open(self.home.join("wf.ini"));
-        self.port = wf_engine::config::Config::load(&self.home.join("wf-plus.ini"));
+        self.profile = profile::Profile::open(settings.join("wf.ini"));
+        self.port = wf_engine::config::Config::load(&settings.join("wf-plus.ini"));
         arena::load_choice(self);
         self.settings = settings::Settings::load(&self.port);
         let path = self.home.join("wf.sco");

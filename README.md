@@ -109,13 +109,15 @@ original (in the home folder when the data comes from a zip). The piece names
 in a `bgm.seq` are read as UTF-8, and their folders may be written with `/` or
 `\` on every platform.
 
-Settings (`wf.ini`), the score table (`wf.sco`, the original's format) and
-replays (`rec/*.rec`, the original's format) live in the home folder:
-`--home <dir>`, else `WF_HOME`, else the working directory. The original's
-own `wf.ini`, `wf.sco` and `.rec` files work as they are. The port's own
-settings (display, mouse and touch, the last arena) go to `wf-plus.ini` beside
-them, and HD scores to `wf-hd.sco`; `wf.ini` keeps only the
-original's keys and values.
+The score table (`wf.sco`, the original's format) and replays (`rec/*.rec`,
+the original's format) live in the home folder: `--home <dir>`, else
+`WF_HOME`, else the working directory. The settings (`wf.ini`) live there too
+when one of the two is given. Otherwise they are next to the executable, as in
+the original, unless only the working directory has them or the executable's
+folder can't be written to. The original's own `wf.ini`, `wf.sco` and `.rec`
+files work as they are. The port's own settings (display, mouse and touch, the
+last arena) go to `wf-plus.ini` beside `wf.ini`, and HD scores to `wf-hd.sco`
+beside `wf.sco`; `wf.ini` keeps only the original's keys and values.
 
 ## Arena modes
 

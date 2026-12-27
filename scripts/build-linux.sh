@@ -51,7 +51,7 @@ BIN=$TARGET_DIR/$TARGET/release/wfplus
 # SDL3 picks its back ends from the headers it finds; a build without the
 # video ones would start with no window on the player's machine.
 # The newest build of it, if cargo kept older ones.
-CONFIG=$(ls -t $(find "$TARGET_DIR/$TARGET/release/build" -path '*sdl3-sys-*' -name SDL_build_config.h) | head -1)
+CONFIG=$(ls -t $(find "$TARGET_DIR/$TARGET/release/build" -path '*sdl3-sys*' -name SDL_build_config.h) | head -1)
 for d in VIDEO_DRIVER_X11 VIDEO_DRIVER_WAYLAND AUDIO_DRIVER_PULSEAUDIO; do
     grep -q "^#define SDL_$d 1" "$CONFIG" || { echo "SDL3 was built without $d: install its development headers" >&2; exit 1; }
 done

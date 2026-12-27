@@ -56,6 +56,27 @@ impl AudioCallback<f32> for MixerCallback {
     }
 }
 
+/// The user's first preferred language ("ja"), when SDL knows it (Android's
+/// settings have no locale variables).
+#[cfg(not(windows))]
+pub fn language() -> Option<String> {
+    use sdl3::sys::{locale::SDL_GetPreferredLocales, stdinc::SDL_free};
+    let mut count = 0;
+    // SAFETY: SDL returns null or `count` locale pointers in one allocation,
+    // freed after the first one's language (a C string) is copied.
+    unsafe {
+        let list = SDL_GetPreferredLocales(&mut count);
+        if list.is_null() {
+            return None;
+        }
+        let first = if count > 0 { *list } else { std::ptr::null_mut() };
+        let language = (!first.is_null() && !(*first).language.is_null())
+            .then(|| std::ffi::CStr::from_ptr((*first).language).to_string_lossy().into_owned());
+        SDL_free(list.cast());
+        language
+    }
+}
+
 fn keymap(k: Key) -> Scancode {
     match k {
         Key::Up => Scancode::Up,

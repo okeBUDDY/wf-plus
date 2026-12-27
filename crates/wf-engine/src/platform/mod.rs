@@ -11,6 +11,38 @@ pub mod android;
 #[cfg(target_arch = "wasm32")]
 pub mod web;
 
+/// Whether the system's language is Japanese: as the original asks Windows,
+/// the browser's language, else the locale variables or what SDL knows.
+#[cfg(windows)]
+pub fn system_is_japanese() -> bool {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        safe fn GetUserDefaultLangID() -> u16;
+    }
+    GetUserDefaultLangID() == 0x411
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn system_is_japanese() -> bool {
+    web_sys::window().and_then(|w| w.navigator().language()).is_some_and(|l| is_japanese(&l))
+}
+
+#[cfg(not(any(windows, target_arch = "wasm32")))]
+pub fn system_is_japanese() -> bool {
+    ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .iter()
+        .filter_map(|v| std::env::var(v).ok())
+        .find(|v| !v.is_empty())
+        .or_else(sdl::language)
+        .is_some_and(|l| is_japanese(&l))
+}
+
+/// "ja", "ja-JP" or "ja_JP.UTF-8".
+#[cfg(any(not(windows), test))]
+fn is_japanese(locale: &str) -> bool {
+    locale.split(['-', '_', '.']).next().is_some_and(|l| l.eq_ignore_ascii_case("ja"))
+}
+
 /// The display's refresh rate (Hz, f32 bits; 0 = unknown): on Android the
 /// panel's highest, set by the activity (it picks that display mode); on
 /// the desktop the window's display's desktop mode, at start-up and when
@@ -596,4 +628,17 @@ pub enum Event {
     Background,
     /// The app is back in the foreground with a new window surface.
     Foreground,
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn japanese_locales() {
+        for l in ["ja", "ja-JP", "ja_JP.UTF-8", "JA"] {
+            assert!(super::is_japanese(l), "{l}");
+        }
+        for l in ["", "en-US", "C.UTF-8", "jav"] {
+            assert!(!super::is_japanese(l), "{l}");
+        }
+    }
 }

@@ -2,7 +2,7 @@
 //! (record.cpp). Replays live in `rec/` under the game's home directory.
 
 use super::Cx;
-use super::replay;
+use super::{replay, text};
 use std::path::PathBuf;
 
 /// The record being written ("rec\\temp.rec").
@@ -32,6 +32,12 @@ fn copy(cx: &Cx, from: &str, to: &str) {
     let _ = wf_engine::fs::copy(cx.home_path(from), cx.home_path(to));
 }
 
+/// The order of the replays: strcmp's, by the Shift-JIS bytes (then by the
+/// name itself, for names that differ only in characters it has not).
+fn order(file: &str) -> (Vec<u8>, &str) {
+    (text::ansi(file), file)
+}
+
 /// cGlobal::NextReplay (0x418720): the replay to play next: the last
 /// record if it is one, else the first replay after replay_path by name,
 /// wrapping around.
@@ -49,18 +55,18 @@ pub fn next_replay(cx: &mut Cx) -> Option<String> {
     let mut first = String::new();
     for name in dir {
         // FindFirstFile("rec\\*.rec"), names shorter than 0x40.
-        if name.len() >= 0x40 || !name.to_ascii_lowercase().ends_with(".rec") {
+        if text::ansi(&name).len() >= 0x40 || !name.to_ascii_lowercase().ends_with(".rec") {
             continue;
         }
         let file = format!("rec/{name}");
         if !replay::is_replay_file(&cx.home_path(&file)) {
             continue;
         }
-        if first.is_empty() || first > file {
+        if first.is_empty() || order(&first) > order(&file) {
             first = file.clone();
         }
         let after = &cx.global.replay_path;
-        if (after.is_empty() || after.as_str() < file.as_str()) && (next.is_empty() || next >= file) {
+        if (after.is_empty() || order(after) < order(&file)) && (next.is_empty() || order(&next) >= order(&file)) {
             next = file;
         }
     }
@@ -123,7 +129,15 @@ pub fn rate_game(cx: &mut Cx) {
     cx.global.rating = super::game_state::GameRating { stage: cx.global.stage as i8, grade: grade as i8, title: title as i8 };
     // g_rating shares its address with g_seq_flags (0x468fa0): the music
     // reads the rating as its flags 0x10..0x12.
-    cx.seq_flags[0] = cx.global.stage as u8;
-    cx.seq_flags[1] = grade as u8;
-    cx.seq_flags[2] = title as u8;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replays_sort_by_their_shift_jis_names() {
+        // The other way round in UTF-8.
+        assert!(order("─.rec") > order("ア.rec"));
+    }
 }

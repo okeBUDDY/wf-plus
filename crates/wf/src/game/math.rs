@@ -225,8 +225,10 @@ pub fn ftos(f: f32) -> i16 {
 /// `0x100 - (int)(atan2(dy, dx) * -162.97466f)`.
 #[inline]
 pub fn angle_of(dx: f32, dy: f32) -> u16 {
-    let a = libm::atan2(dy as f64, dx as f64) as f32;
-    0x100i32.wrapping_sub(ftol(a * -162.974_66_f32)) as u16
+    // The x87 keeps FPATAN's result at full precision and rounds the
+    // product only.
+    let p = (libm::atan2(dy as f64, dx as f64) * -162.974_66_f32 as f64) as f32;
+    0x100i32.wrapping_sub(ftol(p)) as u16
 }
 
 /// The C runtime's rand()/srand() (MSVC libcmt): a 32-bit LCG returning
@@ -278,6 +280,7 @@ mod tests {
         assert!((sin(0x100) - 1.0).abs() < 1e-6);
         assert!((cos(0) - 1.0).abs() < 1e-6);
         assert_eq!(angle_of(1.0, 0.0), 0x100);
-        assert_eq!(angle_of(0.0, -1.0), 0);
+        // Straight up falls a hair short of 256 on the x87 (255.99998).
+        assert_eq!(angle_of(0.0, -1.0), 1);
     }
 }

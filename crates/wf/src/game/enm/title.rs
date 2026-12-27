@@ -200,7 +200,9 @@ impl EnmParam {
             out.extend(&space);
             out.extend(&name);
             length = name.len() + 4;
-        } else if TITLE_WORDS_JA[t.words[0].max(0) as usize].1 {
+        } else if usize::try_from(t.words[0]).map_or(true, |w| TITLE_WORDS_JA[w].1) {
+            // Without a first word the original reads the flag just before
+            // the table (0x45d5dc), which is set.
             let l = name.len() + weapon.len() + 6;
             out.extend(&name);
             out.extend(&space);

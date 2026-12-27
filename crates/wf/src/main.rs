@@ -250,6 +250,11 @@ fn data_dirs(home: &std::path::Path) -> Vec<PathBuf> {
     dirs
 }
 
+/// time(NULL), as srand takes it.
+fn clock_seed() -> u32 {
+    web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(1, |t| t.as_secs() as u32)
+}
+
 /// cGlobal::Initialize and WinMain's setup: everything the stages share.
 fn startup(o: &Options, art: art::Art) -> Result<(Cx, App), String> {
     let assets = match &o.data {
@@ -263,6 +268,11 @@ fn startup(o: &Options, art: art::Art) -> Result<(Cx, App), String> {
         }
     };
     let mut cx = Cx::new(art, assets, CHANNELS);
+    // srand(time(NULL)). Runs that are compared (headless, screenshots,
+    // state hashes) keep the fixed seed.
+    if !o.headless && o.screenshot.is_none() && o.hash_log.is_none() {
+        cx.rng.srand(clock_seed());
+    }
     #[cfg(not(target_arch = "wasm32"))]
     game::time::set_utc_offset(platform::sdl::local_utc_offset());
     #[cfg(target_arch = "wasm32")]

@@ -33,6 +33,13 @@ const DIRECTION_ANGLES: [i16; 16] = [-1, 0, 512, -1, 768, 896, 640, -1, 256, 128
 
 const LASER_MAX: f32 = 140.0;
 
+/// The full beam's tip at `angle`, up from the ship: FSIN and FCOS keep
+/// full precision, only the products are rounded (0x4152db, 0x4152ee).
+pub(crate) fn laser_tip(angle: f32) -> [f32; 2] {
+    let a = angle as f64;
+    [(libm::sin(a) * LASER_MAX as f64) as f32, (libm::cos(a) * LASER_MAX as f64) as f32]
+}
+
 impl LaserSprite {
     /// LaserSprite::Reset (0x415220).
     pub fn reset(&mut self, x: f32, y: f32) {
@@ -58,8 +65,9 @@ impl LaserSprite {
             let angle = libm::atan2(dx as f64, -dy as f64) as f32;
             if length > LASER_MAX {
                 length = LASER_MAX;
-                self.tip_x = (libm::sin(angle as f64) as f32) * LASER_MAX + x;
-                self.tip_y = y - (libm::cos(angle as f64) as f32) * LASER_MAX;
+                let [tx, ty] = laser_tip(angle);
+                self.tip_x = tx + x;
+                self.tip_y = y - ty;
             }
             self.angle = ftos(angle * 162.974_66);
             self.spread = 160i16.wrapping_sub(ftos(length * 1.028_571_5));

@@ -904,8 +904,9 @@ impl EnmParam {
             let (n, d) = match side.mode {
                 1 => (side.attack_kills as i32, kc[0] + kc[3]),
                 2 => (side.wide_kills as i32, kc[1] + kc[4]),
-                3 => (side.rapid_kills as i32 + side.wide_kills as i32 + side.attack_kills as i32, kc[5] + kc[1] + kc[0]),
-                4 => (side.attack_kills as i32 + side.wide_kills as i32, kc[0] + kc[1] + kc[3] + kc[4]),
+                // As wf.exe's jump table (0x41b59c) has them.
+                3 => (side.attack_kills as i32 + side.wide_kills as i32, kc[0] + kc[1] + kc[3] + kc[4]),
+                4 => (side.rapid_kills as i32 + side.wide_kills as i32 + side.attack_kills as i32, kc[5] + kc[1] + kc[0]),
                 _ => (0, 1),
             };
             side.progress = if d != 0 { (n * 100 / d) as i16 } else { 0 };
@@ -1061,8 +1062,11 @@ pub fn on_actor_destroyed(cx: &mut Cx, source: Aid, actor: Aid) {
     }
     let s = cx.actors.get(source).work[0] as u16;
     let enm = &mut cx.enm;
-    if s != 0 {
-        let slot = &mut enm.slots[s as usize];
+    // A slow missile sets no slot: what an earlier actor left there may be
+    // none.
+    if s != 0
+        && let Some(slot) = enm.slots.get_mut(s as usize)
+    {
         slot.flags |= 4;
         add_clamped(&mut slot.power, 50);
         let (power, weapon) = (slot.power, slot.weapon);

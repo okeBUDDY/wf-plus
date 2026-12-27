@@ -96,7 +96,11 @@ pub fn save_replay(cx: &mut Cx, finished: bool) {
         copy(cx, TEMP, &path);
         cx.global.last_record = "rec/stage01.rec".to_string();
     }
-    let _ = wf_engine::fs::remove_file(cx.home_path(TEMP));
+    // Without a player the game may end after the results, and then this
+    // record is the last one.
+    if finished || cx.game.player.is_some() {
+        let _ = wf_engine::fs::remove_file(cx.home_path(TEMP));
+    }
 }
 
 /// FnGame::RateGame (0x418b60): rates the game ending at this stage.

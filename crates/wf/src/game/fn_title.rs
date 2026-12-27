@@ -139,6 +139,7 @@ impl Stage for FnTitle {
     /// Initialize (0x41e050).
     fn initialize(&mut self, cx: &mut Cx) -> bool {
         fn_game::clear_stage(cx);
+        actor::free_destroyed(cx);
         self.background = task::add(cx, ListId::Tasks, Box::new(BackgroundGrid::new(0xff00_4030, 8.0)), 2, Place::Back);
         cx.obj_texts = vec![ObjText { font: FontId::Text, text: Vec::new() }];
         self.show_scores(cx);
@@ -457,6 +458,8 @@ impl FnTitle {
             self.choosing = false;
             self.menu_text = MENU_ITEMS[self.menu as usize].as_bytes().to_vec();
             cx.play_sound(sounds::FIRE_ME);
+            // The wait for the demo went on meanwhile: as after any key.
+            self.step_time = self.step_time.min(480);
             return;
         }
         if pressed & (input::SHOT | input::WEAPON_SELECT) != 0 {

@@ -314,6 +314,32 @@ pub(crate) mod tests {
         }
     }
 
+    /// A title with no first word: 1.08 reads the flag before the table.
+    #[test]
+    fn a_japanese_title_without_a_first_word() {
+        let mut cx = cx();
+        cx.enm.state.title = enm::EnmTitle { words: [-1, 4], weapon: 0, level: 2, variant: -1 };
+        let words = |s: &str| text::sjis(s);
+        let title = cx.enm.format_title_ja();
+        let the = [words("　"), words("ザ"), words("　"), words("ツインバルカン")].concat();
+        assert!(title.ends_with(&the) && title.len() > the.len(), "{title:x?}");
+    }
+
+    /// What a missile's work[0] holds may be no slot, and slot 1536 may die.
+    #[test]
+    fn stale_slots_and_a_full_pool_are_harmless() {
+        let mut cx = cx();
+        cx.actors.get_mut(1).id = 1;
+        cx.actors.get_mut(2).work[0] = 0x3f80_ffff;
+        enm::on_actor_destroyed(&mut cx, 2, 1);
+        assert_eq!(cx.global.entry.deaths, 1);
+        let desc = actor::ActorDesc { hit_points: 1, age: 1, ..Default::default() };
+        let last = std::iter::from_fn(|| actor::spawn(&mut cx, &desc)).last().unwrap();
+        assert!(last >= 1536, "{last}");
+        actor::move_all(&mut cx);
+        assert_eq!(cx.actors.get(last).flags, 0, "dead and free");
+    }
+
     #[test]
     fn text_draws_one_glyph_per_character() {
         let mut cx = cx();

@@ -136,7 +136,7 @@ pub fn read_file(path: &std::path::Path) -> std::io::Result<Vec<u8>> {
 /// Shows a fatal error, as the original's Shutdown() MessageBox.
 pub fn fatal(msg: &str) {
     log(true, msg);
-    let _ = sdl3::messagebox::show_simple_message_box(sdl3::messagebox::MessageBoxFlag::ERROR, "WARNING FOREVER", msg, None);
+    super::sdl::error_box("WARNING FOREVER", msg);
 }
 
 // Launch modes, safe mode and the on-screen steps.

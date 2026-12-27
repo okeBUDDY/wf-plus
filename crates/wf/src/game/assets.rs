@@ -56,8 +56,8 @@ impl Assets {
     /// Loads data.bin at `path`; the music is looked for in `home`, then
     /// next to data.bin.
     pub fn load(path: &Path, home: &Path) -> Result<Self, String> {
-        let bytes = crate::platform::read_file(path).map_err(|e| format!("data.bin がオープンできません (cannot open {}: {e})", path.display()))?;
-        let pack = Pack::from_bytes(bytes).map_err(|e| format!("data.bin がオープンできません ({e})"))?;
+        let bytes = crate::platform::read_file(path).map_err(|e| format!("Cannot open data.bin ({}: {e})", path.display()))?;
+        let pack = Pack::from_bytes(bytes).map_err(|e| format!("data.bin is damaged or is not Warning Forever 1.08's ({e})"))?;
         // The user's music, if any: in the home directory (where a phone's
         // user can put it), else next to data.bin.
         let bgm = crate::sound::Music::load(home).or_else(|| path.parent().and_then(crate::sound::Music::load));
@@ -69,7 +69,7 @@ impl Assets {
     pub fn load_zip(zip: &Path, home: &Path) -> Result<Self, String> {
         let bytes = crate::platform::read_file(zip).map_err(|e| format!("{}: {e}", zip.display()))?;
         let data = crate::data_import::extract(&bytes).map_err(|e| format!("{}: {e}", zip.display()))?;
-        let pack = Pack::from_bytes(data).map_err(|e| format!("data.bin がオープンできません ({e})"))?;
+        let pack = Pack::from_bytes(data).map_err(|e| format!("data.bin is damaged or is not Warning Forever 1.08's ({e})"))?;
         Self::from_pack(pack, crate::sound::Music::load(home))
     }
 
@@ -77,12 +77,12 @@ impl Assets {
         let mut pats = Vec::new();
         for sheet in SHEETS {
             let name = format!("{sheet}.pat");
-            let bytes = pack.get(&name).ok_or_else(|| format!("{name}がみつかりません."))?;
+            let bytes = pack.get(&name).ok_or_else(|| format!("data.bin has no {name}"))?;
             pats.push((sheet, PatFile::parse(bytes, 0).ok_or_else(|| format!("{name} is malformed"))?));
         }
         let mut sounds: Vec<Option<SoundBuffer>> = (0..SOUND_SLOTS).map(|_| None).collect();
         for (slot, name) in SOUNDS {
-            let bytes = pack.get(name).ok_or_else(|| format!("{name} が見つかりません"))?;
+            let bytes = pack.get(name).ok_or_else(|| format!("data.bin has no {name}"))?;
             sounds[slot] = Some(ogg::decode(bytes, 0).map_err(|e| format!("{name}: {e}"))?);
         }
         let mut registry = wf_engine::assets::Registry::new();

@@ -262,7 +262,7 @@ fn startup(o: &Options, art: art::Art) -> Result<(Cx, App), String> {
         Some(setup::Found::Zip(zip)) => Assets::load_zip(zip, &o.home)?,
         None => {
             return Err(format!(
-                "data.bin がオープンできません (no data.bin or wf108.zip found; get wf108.zip from {})",
+                "Cannot open data.bin (no data.bin or wf108.zip found; get wf108.zip from {})",
                 data_import::DOWNLOAD_URL
             ));
         }
@@ -1060,13 +1060,24 @@ fn main() {
     log::init_from_env();
     let o = options();
     #[cfg(not(target_arch = "wasm32"))]
-    let result = if o.headless { run_headless(&o) } else { run_windowed(&o) };
+    let result = if o.headless {
+        run_headless(&o)
+    } else {
+        // A crash ends as an error does. It is caught here so that the
+        // window is gone before the message shows.
+        platform::sdl::install_panic_hook();
+        std::panic::catch_unwind(|| run_windowed(&o)).unwrap_or_else(|_| Err(platform::sdl::panic_message()))
+    };
     // The browser build is the library (platform::web); this is only the CLI.
     #[cfg(target_arch = "wasm32")]
     let result = run_headless(&o);
     if let Err(e) = result {
-        // Shown like the original's Shutdown() MessageBox, on stderr.
         eprintln!("ERROR: {e}");
+        // The original's Shutdown() MessageBox (0x406b80).
+        #[cfg(not(target_arch = "wasm32"))]
+        if !o.headless {
+            platform::sdl::error_box("ERROR", &e);
+        }
         std::process::exit(1);
     }
 }

@@ -392,7 +392,8 @@ pub fn laser_create(cx: &mut Cx, a: Aid, param: Param) -> bool {
     let mut y = cx.actors.get(parent).sy();
     cx.ctl.beam_desc.y = -42.0;
     cx.ctl.beam_desc.parent = Some(head);
-    for i in 0..20 {
+    let (most, least) = cx.arena.laser_segments(x, y);
+    for i in 0..most {
         cx.ctl.beam_desc.sprite = cx.actors.play(&BEAM_ANIMS[mode]);
         let d = cx.ctl.beam_desc;
         if spawn(cx, &d).is_none() {
@@ -401,7 +402,7 @@ pub fn laser_create(cx: &mut Cx, a: Aid, param: Param) -> bool {
         cx.ctl.beam_desc.y -= 42.0;
         x += dx;
         y += dy;
-        if i > 8 && (!(-120.0..=760.0).contains(&x) || !(-120.0..=600.0).contains(&y)) {
+        if i + 1 >= least && (!(-120.0..=760.0).contains(&x) || !(-120.0..=600.0).contains(&y)) {
             break;
         }
     }

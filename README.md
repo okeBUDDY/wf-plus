@@ -129,9 +129,10 @@ After GAME START the title asks for the arena; the choice is remembered.
   270..1920). Every screen-derived value (player and boss bounds, spawn and
   aim points, culling, the grid, the HUD's anchors) comes from the arena in
   one place (`game/arena.rs`). The arena is locked when the game starts and
-  stored in the recording (version 1103, which the original refuses), so
-  replays and resizes keep it, letter- or pillarboxed. HD scores have
-  their own table with each entry's arena size.
+  stored in the recording (version 1104, or 1103 before lasers reached a
+  wide arena's edges; the original refuses both), so replays and resizes
+  keep it, letter- or pillarboxed. HD scores have their own table with each
+  entry's arena size.
 
 ## Build and run
 

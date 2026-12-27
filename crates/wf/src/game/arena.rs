@@ -26,6 +26,9 @@ pub struct Arena {
     pub mode: Mode,
     pub width: f32,
     pub height: f32,
+    /// The boss lasers reach the edge of any HD arena. Not in recordings
+    /// made before they did (`replay::OLD_HD_VERSION`), nor in Classic.
+    pub long_lasers: bool,
 }
 
 impl Default for Arena {
@@ -38,12 +41,12 @@ impl Default for Arena {
 pub const W: f32 = 640.0;
 
 impl Arena {
-    pub const CLASSIC: Arena = Arena { mode: Mode::Classic, width: W, height: 480.0 };
+    pub const CLASSIC: Arena = Arena { mode: Mode::Classic, width: W, height: 480.0, long_lasers: false };
 
     /// An HD arena `width` wide (whole units, clamped).
     pub fn hd(width: f32) -> Arena {
         let (lo, hi) = wf_engine::app::ARENA_WIDTH_RANGE;
-        Arena { mode: Mode::Hd, width: width.round().clamp(lo, hi), height: 480.0 }
+        Arena { mode: Mode::Hd, width: width.round().clamp(lo, hi), height: 480.0, long_lasers: true }
     }
 
     pub fn is_classic(&self) -> bool {
@@ -91,6 +94,20 @@ impl Arena {
         (self.width as i32, self.height as i32)
     }
 
+    /// The most and the fewest segments (of 42 units) of a boss laser from
+    /// `x`, `y`; between them it ends where it leaves the surroundings of
+    /// the original's screen. In HD it reaches past the farthest corner,
+    /// whichever way it then turns.
+    pub fn laser_segments(&self, x: f32, y: f32) -> (i32, i32) {
+        if !self.long_lasers {
+            return (20, 10);
+        }
+        let dx = x.abs().max((self.width - x).abs());
+        let dy = y.abs().max((self.height - y).abs());
+        let n = ((dx.hypot(dy) + 120.0) / 42.0).ceil() as i32;
+        (n, n)
+    }
+
     /// The width and height a recording stores.
     pub fn size_u16(&self) -> [u16; 2] {
         [self.width as u16, self.height as u16]
@@ -131,6 +148,22 @@ mod tests {
         assert_eq!(a.cull(), [-100.0, -32.0, 740.0, 512.0]);
         assert_eq!(a.center_x(), 320.0);
         assert_eq!(a.spread(160.0), 160.0);
+    }
+
+    /// Classic's lasers are the original's; HD's pass every corner.
+    #[test]
+    fn lasers_reach_the_edges() {
+        assert_eq!(Arena::CLASSIC.laser_segments(64.0, 100.0), (20, 10));
+        for w in [270.0, 640.0, 853.0, 1147.0, 1920.0] {
+            let a = Arena::hd(w);
+            for (x, y) in [(64.0, 64.0), (w * 0.5, 240.0), (w - 64.0, 416.0)] {
+                let (n, least) = a.laser_segments(x, y);
+                assert_eq!(n, least);
+                for (cx, cy) in [(0.0, 0.0), (w, 0.0), (0.0, 480.0), (w, 480.0)] {
+                    assert!(n as f32 * 42.0 >= (x - cx).hypot(y - cy) + 100.0, "{w}: {x},{y}");
+                }
+            }
+        }
     }
 
     #[test]

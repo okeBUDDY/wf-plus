@@ -207,7 +207,7 @@ impl Audio {
 // ---------------------------------------------------------------------------
 // Input: the page's keyboard, pointer (mouse, pen, touch) and gamepads.
 
-use super::{Device, Finger, GamepadState, Key, MouseState, PadButton, RawInput};
+use super::{Device, Finger, GamepadState, Key, Keys, MouseState, PadButton, RawInput};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -287,8 +287,8 @@ fn pad_style(id: &str) -> super::PadStyle {
 /// `mouse_pressed`, `tapped`).
 #[derive(Default)]
 struct State {
-    held: [bool; Key::COUNT],
-    pressed: [bool; Key::COUNT],
+    held: Keys,
+    pressed: Keys,
     mouse: [f32; 2],
     mouse_buttons: u32,
     mouse_pressed: u32,
@@ -355,7 +355,7 @@ impl Input {
         let s = state.clone();
         listen(&window, "blur", true, move |_: web_sys::Event| {
             let mut s = s.borrow_mut();
-            s.held = [false; Key::COUNT];
+            s.held = Keys::default();
             s.mouse_buttons = 0;
             s.fingers.clear();
         });
@@ -441,7 +441,7 @@ impl Input {
         for k in 0..Key::COUNT {
             raw.keys[k] = s.held[k] || s.pressed[k];
         }
-        s.pressed = [false; Key::COUNT];
+        s.pressed = Keys::default();
         raw.mouse = MouseState { pos: s.mouse, buttons: s.mouse_buttons | s.mouse_pressed, inside: s.inside, wheel: s.wheel };
         s.mouse_pressed = 0;
         raw.fingers = s.fingers.clone();

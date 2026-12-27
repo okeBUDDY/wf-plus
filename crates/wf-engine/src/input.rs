@@ -178,10 +178,10 @@ impl Bindings {
         b
     }
 
-    /// Rebinds trigger `n`'s keyboard key (the options screen's remap).
-    pub fn set_trigger_key(&mut self, n: u8, key: Key) {
+    /// Rebinds trigger `n`'s keyboard key (None: no key).
+    pub fn set_trigger_key(&mut self, n: u8, key: Option<Key>) {
         self.binds.retain(|(s, a)| !(matches!(s, Source::Key(_)) && *a == Action::Trigger(n)));
-        self.binds.push((Source::Key(key), Action::Trigger(n)));
+        self.binds.extend(key.map(|k| (Source::Key(k), Action::Trigger(n))));
     }
 
     /// Rebinds trigger `n`'s gamepad buttons.

@@ -10,7 +10,6 @@
 //! (the rotating bands) from running under the text.
 
 use super::Cx;
-use super::input::TRIGGER_KEYS;
 use crate::gfx::{Argb, Blend, Pass, Primitive, Transform};
 use wf_engine::platform::{Device, PadButton};
 
@@ -109,8 +108,7 @@ fn trigger(cx: &Cx, pad: bool, i: usize) -> String {
         };
         button.map_or("-".into(), |b| b.label(style).to_string())
     } else {
-        let k = TRIGGER_KEYS.iter().position(|&k| k == p.key_map[i]).unwrap_or(0);
-        (b"ZXSDAWEF"[k] as char).to_string()
+        p.key_name(i)
     }
 }
 

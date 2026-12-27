@@ -1,6 +1,7 @@
 //! The pads (HLInput / HLInpDev): eight directions and eight logical
 //! triggers per pad, built from the keyboard and SDL gamepads each frame.
 
+use super::profile::scan_ints;
 use crate::platform::{Key, PadButton, RawInput};
 use wf_engine::input::{Action, ActionState};
 
@@ -21,6 +22,8 @@ pub const PAUSE: u16 = TRIGGER << 7;
 /// The keys a keyboard trigger can be assigned to, in the order of the
 /// original's table (0x45d1d8); also the default keyboard map.
 pub const TRIGGER_KEYS: [Key; MAX_TRIGGERS] = [Key::Z, Key::X, Key::S, Key::D, Key::A, Key::W, Key::E, Key::F];
+/// Their DirectInput codes (DIK_Z...), which the original's wf.ini holds.
+const DIK_CODES: [u8; MAX_TRIGGERS] = [44, 45, 31, 32, 30, 17, 18, 33];
 
 /// Marks a gamepad button in a trigger code.
 pub const PAD_CODE: i32 = 0x80;
@@ -320,8 +323,10 @@ pub struct Pad {
     pub buttons: u16,
     pub pressed: u16,
     previous: u16,
-    /// Keyboard key of each logical trigger.
-    pub key_map: [Key; MAX_TRIGGERS],
+    /// The keyboard key of each logical trigger, as its DirectInput code
+    /// (trigger_map_). wf.ini can name any key; one with no key here (0,
+    /// say) is a trigger without a key.
+    key_codes: [u8; MAX_TRIGGERS],
     /// Gamepad button (index into `PadButton::TRIGGERS`) of each trigger.
     pub button_map: [u8; MAX_TRIGGERS],
     pub trigger_count: usize,
@@ -333,7 +338,7 @@ impl Default for Pad {
             buttons: 0,
             pressed: 0,
             previous: 0,
-            key_map: TRIGGER_KEYS,
+            key_codes: DIK_CODES,
             button_map: [0, 1, 2, 3, 4, 5, 6, 7],
             trigger_count: MAX_TRIGGERS,
         }
@@ -361,13 +366,24 @@ impl Pad {
     }
 
     /// HLInpDev::trigger: the device code of trigger `index` (0 past the
-    /// last). Keyboard keys are their index in `TRIGGER_KEYS`; gamepad
-    /// buttons are `PAD_CODE | button`.
+    /// last). Keyboard keys are their index in `TRIGGER_KEYS`, -1 for any
+    /// other; gamepad buttons are `PAD_CODE | button`.
     pub fn trigger(&self, index: usize) -> i32 {
         if index >= MAX_TRIGGERS {
             return 0;
         }
-        TRIGGER_KEYS.iter().position(|&k| k == self.key_map[index]).unwrap_or(0) as i32
+        DIK_CODES.iter().position(|&c| c == self.key_codes[index]).map_or(-1, |i| i as i32)
+    }
+
+    /// The keyboard key of each trigger.
+    pub fn key_map(&self) -> [Option<Key>; MAX_TRIGGERS] {
+        self.key_codes.map(Key::from_dik)
+    }
+
+    /// The name of trigger `index`'s key, as the options and the guide
+    /// show it.
+    pub fn key_name(&self, index: usize) -> String {
+        self.key_map()[index].map_or("NONE".into(), |k| k.name().to_uppercase())
     }
 
     /// HLInpDev::set_trigger.
@@ -377,9 +393,14 @@ impl Pad {
         }
         if code & PAD_CODE != 0 {
             self.button_map[index] = (code & 0x7f) as u8;
-        } else if let Some(&k) = TRIGGER_KEYS.get(code as usize) {
-            self.key_map[index] = k;
+        } else if let Some(&c) = DIK_CODES.get(code as usize) {
+            self.key_codes[index] = c;
         }
+    }
+
+    /// The original's keys.
+    pub fn reset_keys(&mut self) {
+        self.key_codes = DIK_CODES;
     }
 
     /// GetPressed: the code of a trigger key or button held now, if any.
@@ -395,32 +416,25 @@ impl Pad {
         None
     }
 
-    /// GetName: two characters naming device code `code`.
-    pub fn name(code: i32) -> [u8; 2] {
-        if code & PAD_CODE != 0 {
-            let n = format!("{:<2}", (code & 0x7f) + 1);
-            let b = n.as_bytes();
-            return [b[0], b[1]];
-        }
-        const NAMES: [u8; MAX_TRIGGERS] = *b"ZXSDAWEF";
-        [NAMES.get(code as usize).copied().unwrap_or(b' '), b' ']
-    }
-
     /// The trigger maps as the profile keeps them ("%d %d ..."), for the
-    /// keyboard and the gamepads.
+    /// keyboard (as DirectInput codes, the original's own entry) and the
+    /// gamepads.
     pub fn trigger_maps(&self) -> (String, String) {
-        let keys: Vec<String> = (0..MAX_TRIGGERS).map(|i| self.trigger(i).to_string()).collect();
+        let keys: Vec<String> = self.key_codes.iter().map(|c| c.to_string()).collect();
         let buttons: Vec<String> = self.button_map.iter().map(|b| b.to_string()).collect();
         (keys.join(" "), buttons.join(" "))
     }
 
-    /// HLInpDev::LoadTriggerMap: reads the maps written by `trigger_maps`.
+    /// HLInpDev::LoadTriggerMap: reads the maps written by `trigger_maps`
+    /// or by the original. WF+ up to 1.2.0 wrote the keys as indices into
+    /// `TRIGGER_KEYS`; a map of only those is still read as such.
     pub fn set_trigger_maps(&mut self, keys: &str, buttons: &str) {
-        for (i, v) in keys.split_whitespace().take(MAX_TRIGGERS).enumerate() {
-            if let Ok(c) = v.parse::<i32>()
-                && (0..MAX_TRIGGERS as i32).contains(&c) {
-                    self.set_trigger(i, c);
-                }
+        // Like sscanf's "%d %d ...": up to the first thing that is no
+        // number. The original keeps a code's low byte.
+        let codes: Vec<u8> = scan_ints(keys.as_bytes()).take(MAX_TRIGGERS).map(|c| c as u8).collect();
+        let indices = codes.iter().all(|&c| (c as usize) < MAX_TRIGGERS);
+        for (i, &c) in codes.iter().enumerate() {
+            self.key_codes[i] = if indices { DIK_CODES[c as usize] } else { c };
         }
         for (i, v) in buttons.split_whitespace().take(MAX_TRIGGERS).enumerate() {
             if let Ok(b) = v.parse::<u8>()
@@ -488,6 +502,38 @@ impl Input {
 mod tests {
     use super::*;
     use crate::platform::Finger;
+
+    /// wf.ini's Keyboard entry is the original's: DirectInput codes.
+    #[test]
+    fn keyboard_map_is_the_originals() {
+        let load = |keys: &str| {
+            let mut p = Pad::default();
+            p.set_trigger_maps(keys, "");
+            p
+        };
+        assert_eq!(Pad::default().trigger_maps().0, "44 45 31 32 30 17 18 33");
+        // The original with shot on X and slow on Z.
+        let mut p = load("45 44 31 32 30 17 18 33");
+        assert_eq!(p.key_map()[..3], [Some(Key::X), Some(Key::Z), Some(Key::S)]);
+        assert_eq!(p.trigger_maps().0, "45 44 31 32 30 17 18 33");
+        // The same, as WF+ 1.2.0 wrote it.
+        assert_eq!(load("1 0 2 3 4 5 6 7").key_map(), p.key_map());
+        // Any other key by its code, 0 (or a code without a key) for none.
+        p = load("57 29 31 0 30 17 18 255");
+        assert_eq!(p.key_map()[..4], [Some(Key::Space), Some(Key::LeftCtrl), Some(Key::S), None]);
+        assert_eq!((p.key_name(0), p.key_name(3), p.trigger(0)), ("SPACE".into(), "NONE".into(), -1));
+        assert_eq!(p.trigger_maps().0, "57 29 31 0 30 17 18 255");
+        p.set_trigger(0, 7);
+        assert_eq!(p.trigger_maps().0, "33 29 31 0 30 17 18 255");
+        // Read as the original's sscanf does, one byte of each code.
+        assert_eq!(load("300 45,44 31").key_map()[..3], [Some(Key::Z), Some(Key::X), Some(Key::S)]);
+    }
+
+    /// The keys that can be assigned in the options are the original's.
+    #[test]
+    fn trigger_keys_have_their_codes() {
+        assert_eq!(DIK_CODES.map(Key::from_dik), TRIGGER_KEYS.map(Some));
+    }
 
     fn touch(at: Option<[f32; 2]>, drag: [f32; 2]) -> ActionState {
         let mut a = ActionState::default();

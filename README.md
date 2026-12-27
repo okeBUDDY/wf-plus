@@ -211,6 +211,9 @@ last one used picks the prompts.
 
 * Keyboard: arrows (or numpad) move; Z shoots, X moves slowly, D selects the
   weapon, F pauses (when enabled). Esc quits, F12 resets to the title.
+  As with 1.08, the `Keyboard=` line under `[TriggerMap]` in `wf.ini` can
+  name keys the options do not offer, by their DirectInput codes (57 is
+  Space, 0 no key).
 * Mouse: the ship steers toward the pointer; left shoots, right moves
   slowly, middle selects the weapon (all rebindable). In play, a turn of
   the wheel also selects the weapon, and the back button (X1) resets to

@@ -147,74 +147,187 @@ impl Default for Capabilities {
     }
 }
 
-/// The keys the game reads.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[repr(u8)]
-pub enum Key {
-    Up,
-    Down,
-    Left,
-    Right,
-    Numpad1,
-    Numpad2,
-    Numpad3,
-    Numpad4,
-    Numpad6,
-    Numpad7,
-    Numpad8,
-    Numpad9,
-    Z,
-    X,
-    S,
-    D,
-    A,
-    W,
-    E,
-    F,
-    Escape,
-    F12,
-    Return,
-    Space,
-    Q,
-    PageUp,
-    PageDown,
+/// Makes [`Key`] from its rows: the key, its name in bindings, and its
+/// DirectInput code (DIK_...), which the original's wf.ini holds.
+macro_rules! keys {
+    ($($key:ident $name:literal $code:literal,)*) => {
+        /// The keys the game reads: the menus' and the original's defaults
+        /// first, then the others a hand-edited wf.ini can name.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        #[repr(u8)]
+        pub enum Key {
+            $($key,)*
+        }
+
+        impl Key {
+            pub const ALL: &[Key] = &[$(Key::$key,)*];
+            pub const COUNT: usize = Key::ALL.len();
+
+            /// Its name in bindings ("z", "up", "kp8", "esc").
+            pub fn name(self) -> &'static str {
+                match self {
+                    $(Key::$key => $name,)*
+                }
+            }
+
+            /// The key of a DirectInput code, if it has one.
+            pub fn from_dik(code: u8) -> Option<Key> {
+                match code {
+                    $($code => Some(Key::$key),)*
+                    _ => None,
+                }
+            }
+        }
+    };
+}
+
+keys! {
+    Up "up" 200,
+    Down "down" 208,
+    Left "left" 203,
+    Right "right" 205,
+    Numpad1 "kp1" 79,
+    Numpad2 "kp2" 80,
+    Numpad3 "kp3" 81,
+    Numpad4 "kp4" 75,
+    Numpad6 "kp6" 77,
+    Numpad7 "kp7" 71,
+    Numpad8 "kp8" 72,
+    Numpad9 "kp9" 73,
+    Z "z" 44,
+    X "x" 45,
+    S "s" 31,
+    D "d" 32,
+    A "a" 30,
+    W "w" 17,
+    E "e" 18,
+    F "f" 33,
+    Escape "esc" 1,
+    F12 "f12" 88,
+    Return "return" 28,
+    Space "space" 57,
+    Q "q" 16,
+    PageUp "pageup" 201,
+    PageDown "pagedown" 209,
+    Digit1 "1" 2,
+    Digit2 "2" 3,
+    Digit3 "3" 4,
+    Digit4 "4" 5,
+    Digit5 "5" 6,
+    Digit6 "6" 7,
+    Digit7 "7" 8,
+    Digit8 "8" 9,
+    Digit9 "9" 10,
+    Digit0 "0" 11,
+    Minus "minus" 12,
+    Equals "equals" 13,
+    Backspace "backspace" 14,
+    Tab "tab" 15,
+    R "r" 19,
+    T "t" 20,
+    Y "y" 21,
+    U "u" 22,
+    I "i" 23,
+    O "o" 24,
+    P "p" 25,
+    LeftBracket "leftbracket" 26,
+    RightBracket "rightbracket" 27,
+    LeftCtrl "leftctrl" 29,
+    G "g" 34,
+    H "h" 35,
+    J "j" 36,
+    K "k" 37,
+    L "l" 38,
+    Semicolon "semicolon" 39,
+    Apostrophe "apostrophe" 40,
+    Grave "grave" 41,
+    LeftShift "leftshift" 42,
+    Backslash "backslash" 43,
+    C "c" 46,
+    V "v" 47,
+    B "b" 48,
+    N "n" 49,
+    M "m" 50,
+    Comma "comma" 51,
+    Period "period" 52,
+    Slash "slash" 53,
+    RightShift "rightshift" 54,
+    NumpadMultiply "kpmultiply" 55,
+    LeftAlt "leftalt" 56,
+    CapsLock "capslock" 58,
+    F1 "f1" 59,
+    F2 "f2" 60,
+    F3 "f3" 61,
+    F4 "f4" 62,
+    F5 "f5" 63,
+    F6 "f6" 64,
+    F7 "f7" 65,
+    F8 "f8" 66,
+    F9 "f9" 67,
+    F10 "f10" 68,
+    NumLock "numlock" 69,
+    ScrollLock "scrolllock" 70,
+    NumpadMinus "kpminus" 74,
+    Numpad5 "kp5" 76,
+    NumpadPlus "kpplus" 78,
+    Numpad0 "kp0" 82,
+    NumpadPeriod "kpperiod" 83,
+    NonUsBackslash "nonusbackslash" 86,
+    F11 "f11" 87,
+    F13 "f13" 100,
+    F14 "f14" 101,
+    F15 "f15" 102,
+    Kana "kana" 112,
+    Ro "ro" 115,
+    Convert "convert" 121,
+    NoConvert "noconvert" 123,
+    Yen "yen" 125,
+    NumpadEnter "kpenter" 156,
+    RightCtrl "rightctrl" 157,
+    NumpadDivide "kpdivide" 181,
+    PrintScreen "printscreen" 183,
+    RightAlt "rightalt" 184,
+    Pause "pause" 197,
+    Home "home" 199,
+    End "end" 207,
+    Insert "insert" 210,
+    Delete "delete" 211,
+    LeftWin "leftwin" 219,
+    RightWin "rightwin" 220,
+    Menu "menu" 221,
 }
 
 impl Key {
-    pub const COUNT: usize = Key::PageDown as usize + 1;
-
-    /// A key by its name in bindings ("z", "up", "kp8", "escape").
+    /// A key by its name in bindings (see [`Key::name`]).
     pub fn parse(s: &str) -> Option<Key> {
-        Some(match s {
-            "up" => Key::Up,
-            "down" => Key::Down,
-            "left" => Key::Left,
-            "right" => Key::Right,
-            "kp1" => Key::Numpad1,
-            "kp2" => Key::Numpad2,
-            "kp3" => Key::Numpad3,
-            "kp4" => Key::Numpad4,
-            "kp6" => Key::Numpad6,
-            "kp7" => Key::Numpad7,
-            "kp8" => Key::Numpad8,
-            "kp9" => Key::Numpad9,
-            "z" => Key::Z,
-            "x" => Key::X,
-            "s" => Key::S,
-            "d" => Key::D,
-            "a" => Key::A,
-            "w" => Key::W,
-            "e" => Key::E,
-            "f" => Key::F,
-            "esc" | "escape" => Key::Escape,
-            "f12" => Key::F12,
-            "return" | "enter" => Key::Return,
-            "space" => Key::Space,
-            "q" => Key::Q,
-            "pageup" => Key::PageUp,
-            "pagedown" => Key::PageDown,
-            _ => return None,
-        })
+        match s {
+            "escape" => Some(Key::Escape),
+            "enter" => Some(Key::Return),
+            _ => Key::ALL.iter().copied().find(|k| k.name() == s),
+        }
+    }
+}
+
+/// Whether each key is held, by `Key as usize`.
+#[derive(Clone, Debug)]
+pub struct Keys([bool; Key::COUNT]);
+
+impl Default for Keys {
+    fn default() -> Self {
+        Keys([false; Key::COUNT])
+    }
+}
+
+impl std::ops::Index<usize> for Keys {
+    type Output = bool;
+    fn index(&self, i: usize) -> &bool {
+        &self.0[i]
+    }
+}
+
+impl std::ops::IndexMut<usize> for Keys {
+    fn index_mut(&mut self, i: usize) -> &mut bool {
+        &mut self.0[i]
     }
 }
 
@@ -434,7 +547,7 @@ impl GamepadState {
 /// What the player holds this frame.
 #[derive(Clone, Debug, Default)]
 pub struct RawInput {
-    pub keys: [bool; Key::COUNT],
+    pub keys: Keys,
     pub gamepads: Vec<GamepadState>,
     pub mouse: MouseState,
     pub fingers: Vec<Finger>,

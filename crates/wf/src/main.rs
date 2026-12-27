@@ -317,7 +317,7 @@ struct WfGame {
     cx: Cx,
     app: App,
     /// The trigger maps last given to the bindings.
-    synced: Option<([Key; 8], [u8; 8])>,
+    synced: Option<([Option<Key>; 8], [u8; 8])>,
     /// A finger was down last tick (a new touch resumes a stopped game).
     touching: bool,
 }
@@ -398,7 +398,7 @@ impl wf_engine::app::Game for WfGame {
         // A menu's gamepad buttons are fixed (the last frame's screen).
         b.menu = self.cx.draw.menu;
         let pad = &self.cx.input.pads[0];
-        let maps = (pad.key_map, pad.button_map);
+        let maps = (pad.key_map(), pad.button_map);
         if self.synced == Some(maps) {
             return;
         }

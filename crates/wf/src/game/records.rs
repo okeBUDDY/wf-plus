@@ -129,6 +129,9 @@ pub fn rate_game(cx: &mut Cx) {
     cx.global.rating = super::game_state::GameRating { stage: cx.global.stage as i8, grade: grade as i8, title: title as i8 };
     // g_rating shares its address with g_seq_flags (0x468fa0): the music
     // reads the rating as its flags 0x10..0x12.
+    cx.sound.set_seq_flag(0, cx.global.stage as u8);
+    cx.sound.set_seq_flag(1, grade as u8);
+    cx.sound.set_seq_flag(2, title as u8);
 }
 
 #[cfg(test)]

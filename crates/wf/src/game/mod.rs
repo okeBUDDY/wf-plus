@@ -91,9 +91,6 @@ pub struct Cx {
     pub options: fn_option::OptionState,
     /// What fnGame asked of its HUD.
     pub hud: hud::HudState,
-    /// g_seq_flags (0x468fa0, shared with g_rating): what the game tells
-    /// a .seq music.
-    pub seq_flags: [u8; 8],
     /// Debug: called after every game frame's MoveAll (the state hash for
     /// replay desync checks, see `debug::start_hash_log`).
     pub frame_hook: Option<fn(&mut Cx)>,
@@ -154,7 +151,6 @@ impl Cx {
             score_notice: 0,
             options: Default::default(),
             hud: Default::default(),
-            seq_flags: [0; 8],
             frame_hook: None,
             arena: arena::Arena::CLASSIC,
             arena_choice: arena::Mode::Classic,

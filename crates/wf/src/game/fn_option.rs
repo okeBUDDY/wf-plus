@@ -5,7 +5,7 @@ use super::Cx;
 use super::app::Stage;
 use super::background::BackgroundGrid;
 use super::game_state::{FLAG_ENGLISH, FLAG_PAUSE, FLAG_STAGE_REPLAYS};
-use super::input::{self, Pad};
+use super::input;
 use super::sounds;
 use super::task::{self, ListId, Place, TaskId};
 use super::texels;
@@ -565,8 +565,7 @@ impl FnOption {
                 None => "NONE".into(),
             }
         } else {
-            let n = Pad::name(code);
-            format!("KEY {}", n[0] as char)
+            format!("KEY {}", cx.input.pad(0).key_name(OPTION_ITEMS[item].param as usize))
         };
         self.items[item] = format!("{}{name}", OPTION_ITEMS[item].text).into_bytes();
     }
@@ -1178,7 +1177,7 @@ impl Stage for FnOption {
                 match c {
                     x if x == Item::Exit as usize => self.exit(cx),
                     x if x == Item::ResetKeys as usize => {
-                        cx.input.pads[0].key_map = input::TRIGGER_KEYS;
+                        cx.input.pads[0].reset_keys();
                         cx.settings.reset_mouse();
                         Self::load_port_values(cx);
                         self.refresh_bindings(cx);

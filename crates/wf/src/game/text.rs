@@ -31,6 +31,20 @@ pub fn sjis(s: &str) -> Vec<u8> {
     encoding_rs::SHIFT_JIS.encode(s).0.into_owned()
 }
 
+/// `s` in Shift-JIS as Windows hands names and texts to the original on a
+/// Japanese system: `?` for a character it has not.
+pub fn ansi(s: &str) -> Vec<u8> {
+    let mut out = Vec::with_capacity(s.len());
+    for c in s.chars() {
+        let mut utf8 = [0; 4];
+        match encoding_rs::SHIFT_JIS.encode(c.encode_utf8(&mut utf8)) {
+            (_, _, true) => out.push(b'?'),
+            (bytes, _, false) => out.extend_from_slice(&bytes),
+        }
+    }
+    out
+}
+
 pub struct Font {
     glyphs: Vec<Option<SpriteId>>,
     first_char: u16,
@@ -236,4 +250,16 @@ pub fn print(cx: &mut Cx, font: fn(&Fonts) -> &Font, x: f32, y: f32, text: &str,
     let bytes = sjis(text);
     let font = font(&cx.fonts);
     font.print(&mut cx.draw, x, y, &bytes, None, color, -1, Blend::Normal);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ansi_is_shift_jis() {
+        assert_eq!(ansi("stage01.rec"), b"stage01.rec");
+        assert_eq!(ansi("ボス戦.rec"), b"\x83\x7b\x83\x58\x90\xed.rec");
+        assert_eq!(ansi("a\u{1f680}b"), b"a?b");
+    }
 }

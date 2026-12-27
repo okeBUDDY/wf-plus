@@ -3,7 +3,7 @@
 //! format is the original's, so old score files keep working.
 
 use super::game_state::{GameRules, ScoreEntry};
-use super::profile::Profile;
+use super::profile::{Profile, scan_ints};
 use std::path::PathBuf;
 
 pub const ENTRIES: usize = 8;
@@ -34,9 +34,9 @@ impl Default for ScoreTable {
     }
 }
 
-fn name(s: &str) -> [u8; 4] {
+fn name(s: &[u8]) -> [u8; 4] {
     let mut n = [0u8; 4];
-    for (d, c) in n.iter_mut().zip(s.bytes().take(3)) {
+    for (d, &c) in n.iter_mut().zip(s.iter().take(3)) {
         *d = c;
     }
     n
@@ -60,7 +60,7 @@ impl ScoreTable {
     pub fn reset(&mut self) {
         let mut score = 80000;
         for e in &mut self.entries {
-            *e = ScoreEntry { score, time: 0, stage: 1, deaths: 0, name: name("---") };
+            *e = ScoreEntry { score, time: 0, stage: 1, deaths: 0, name: name(b"---") };
             score -= 10000;
         }
         if let Some(a) = &mut self.arenas {
@@ -252,17 +252,18 @@ impl ScoreTable {
         }
         profile.set_section("Score");
         for i in 0..ENTRIES {
-            let v = profile.get_string(&format!("{}", i + 1), "");
+            let v = profile.get_ansi(&format!("{}", i + 1)).unwrap_or_default();
             if v.is_empty() {
                 self.reset();
                 break;
             }
-            let mut it = v.split_whitespace().map(|s| s.parse::<i64>().unwrap_or(0));
+            // sscanf's "%d %hd %hd".
+            let mut it = scan_ints(&v);
             let e = &mut self.entries[i];
             e.score = it.next().unwrap_or(0) as u32;
             e.stage = it.next().unwrap_or(0) as i16;
             e.deaths = it.next().unwrap_or(0) as i16;
-            e.name = name(&profile.get_string(&format!("{}name", i + 1), "---"));
+            e.name = name(&profile.get_ansi(&format!("{}name", i + 1)).unwrap_or(b"---".to_vec()));
             e.time = 0;
         }
         if !self.save() {
@@ -302,7 +303,7 @@ mod tests {
     fn ranks_insert_and_format() {
         let mut t = ScoreTable::default();
         t.reset();
-        let e = ScoreEntry { score: 55000, time: 3725, stage: 4, deaths: 2, name: name("ABC") };
+        let e = ScoreEntry { score: 55000, time: 3725, stage: 4, deaths: 2, name: name(b"ABC") };
         assert_eq!(t.find_rank(&e), 3);
         t.insert(&e, -1);
         assert_eq!(t.rank(), 3);
@@ -321,7 +322,7 @@ mod tests {
             let mut t = ScoreTable { arenas: hd.then_some([[0; 2]; ENTRIES]), ..Default::default() };
             t.reset();
             for (i, n) in ["ABC", "XYZ", "Q", "K9!"].iter().enumerate() {
-                t.insert(&ScoreEntry { score: 900_000 - i as u32 * 1000, time: 60, stage: 3, deaths: 0, name: name(n) }, -1);
+                t.insert(&ScoreEntry { score: 900_000 - i as u32 * 1000, time: 60, stage: 3, deaths: 0, name: name(n.as_bytes()) }, -1);
             }
             let shown = String::from_utf8(t.format(false).0).unwrap();
             assert!(shown.contains("1ST ABC 0000900000"), "{shown}");
@@ -337,6 +338,26 @@ mod tests {
             assert!(hidden.contains("4TH *** 0000897000"), "{hidden}");
             assert!(hidden.contains("5TH --- "), "placeholders stay: {hidden}");
         }
+    }
+
+    /// Odd lines of the old list are read as the original's sscanf does,
+    /// and names keep their bytes.
+    #[test]
+    fn imports_the_old_list_as_the_original() {
+        let dir = std::env::temp_dir().join(format!("wf-import-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut ini = b"[Score]\r\n1=900 5 2\r\n1name=\x83A\x83\r\n2=junk 2 2\r\n3=7,8,9\r\n4=0x10 1 1\r\n".to_vec();
+        for i in 5..=ENTRIES {
+            ini.extend(format!("{i}=1 1 1\r\n").bytes());
+        }
+        std::fs::write(dir.join("wf.ini"), ini).unwrap();
+        let mut p = Profile::open(dir.join("wf.ini"));
+        let mut t = ScoreTable { path: Some(dir.join("wf.sco")), ..Default::default() };
+        t.import(&mut p);
+        let got: Vec<_> = t.entries[..4].iter().map(|e| (e.score, e.stage, e.deaths)).collect();
+        assert_eq!(got, [(900, 5, 2), (0, 0, 0), (7, 0, 0), (0, 0, 0)]);
+        assert_eq!((t.entries[0].name, t.entries[1].name), (*b"\x83A\x83\0", *b"---\0"));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

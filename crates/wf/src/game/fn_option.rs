@@ -371,7 +371,7 @@ pub fn apply(cx: &mut Cx) {
 /// LoadSettings (0x41caf0). The boss names default to English unless the
 /// system language is Japanese.
 pub fn load_settings(cx: &mut Cx) {
-    let japanese = sys_locale_is_japanese();
+    let japanese = wf_engine::platform::system_is_japanese();
     let p = &mut cx.profile;
     p.set_section("Option");
     let o = &mut cx.options;
@@ -456,16 +456,6 @@ pub fn save_settings(cx: &mut Cx) {
     p.write_string("Keyboard", &keys);
     p.write_string("Gamepad", &buttons);
 }
-
-/// GetUserDefaultLangID() == 0x411, through the locale environment.
-fn sys_locale_is_japanese() -> bool {
-    ["LC_ALL", "LC_MESSAGES", "LANG"]
-        .iter()
-        .filter_map(|v| std::env::var(v).ok())
-        .find(|v| !v.is_empty())
-        .is_some_and(|v| v.starts_with("ja"))
-}
-
 
 /// The option screen (FnOption as a stage), as a tab strip: GAME, DISPLAY,
 /// AUDIO, KB/M, PAD, TOUCH and RECORDS, each tab's items below it.

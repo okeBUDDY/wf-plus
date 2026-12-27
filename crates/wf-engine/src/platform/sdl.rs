@@ -14,6 +14,10 @@ pub struct Platform {
     video: sdl3::VideoSubsystem,
     gamepad_sys: Option<sdl3::GamepadSubsystem>,
     gamepads: Vec<Gamepad>,
+    /// None on Android, where every controller is a gamepad.
+    joystick_sys: Option<sdl3::JoystickSubsystem>,
+    /// The sticks SDL does not know as gamepads.
+    joysticks: Vec<Stick>,
     audio_sys: Option<sdl3::AudioSubsystem>,
     audio: Option<AudioStreamWithCallback<MixerCallback>>,
     events: sdl3::EventPump,
@@ -261,6 +265,71 @@ const ALL_PAD: [PadButton; 14] = [
     PadButton::DpadRight,
 ];
 
+/// A joystick SDL has no gamepad mapping for (an arcade or flight stick, an
+/// old pad), read as the original read any (HLJoystick::Poll, 0x405ab0): the
+/// first two axes, and the buttons in the device's order. The first hat
+/// moves too.
+struct Stick {
+    joystick: sdl3::joystick::Joystick,
+    /// The X and Y axes have been near their middle.
+    centred: [bool; 2],
+}
+
+/// A joystick's buttons as a pad's, in the device's order: the usual one
+/// of pads that name none.
+const STICK_BUTTONS: [PadButton; 12] = [
+    PadButton::South,
+    PadButton::East,
+    PadButton::West,
+    PadButton::North,
+    PadButton::LeftShoulder,
+    PadButton::RightShoulder,
+    PadButton::LeftTrigger,
+    PadButton::RightTrigger,
+    PadButton::Back,
+    PadButton::Start,
+    PadButton::LeftStick,
+    PadButton::RightStick,
+];
+
+impl Stick {
+    /// The X (0) or Y (1) axis. One that rests at an end (a pedal, a
+    /// throttle) counts only after it has been near its middle, or the ship
+    /// would drift by itself.
+    fn axis(&self, i: u32) -> i16 {
+        if i >= self.joystick.num_axes() {
+            return 0;
+        }
+        let mut rest = 0;
+        // SAFETY: an open joystick and a plain out-parameter on the stack.
+        let known = unsafe { sdl3::sys::joystick::SDL_GetJoystickAxisInitialState(self.joystick.raw(), i as i32, &mut rest) };
+        if known && rest.unsigned_abs() > 16000 && !self.centred[i as usize] {
+            return 0;
+        }
+        self.joystick.axis(i).unwrap_or(0)
+    }
+
+    fn state(&self) -> GamepadState {
+        use sdl3::sys::joystick::{SDL_HAT_DOWN, SDL_HAT_LEFT, SDL_HAT_RIGHT, SDL_HAT_UP};
+        let mut g = GamepadState { stick: [self.axis(0), self.axis(1)].map(|v| v as f32 / 32767.0), ..Default::default() };
+        for (i, &b) in STICK_BUTTONS.iter().enumerate().take(self.joystick.num_buttons() as usize) {
+            g.buttons |= (self.joystick.button(i as u32).unwrap_or(false) as u32) << b as u32;
+        }
+        if self.joystick.num_hats() > 0 {
+            let hat = self.joystick.hat(0).map_or(0, |h| h.to_raw());
+            for (bit, b) in [
+                (SDL_HAT_UP, PadButton::DpadUp),
+                (SDL_HAT_DOWN, PadButton::DpadDown),
+                (SDL_HAT_LEFT, PadButton::DpadLeft),
+                (SDL_HAT_RIGHT, PadButton::DpadRight),
+            ] {
+                g.buttons |= ((hat as u32 & bit as u32 != 0) as u32) << b as u32;
+            }
+        }
+        g
+    }
+}
+
 impl Platform {
     /// Opens a resizable window of `width` x `height`.
     pub fn new(title: &str, width: u32, height: u32) -> Result<Self, String> {
@@ -285,6 +354,7 @@ impl Platform {
         let window = builder.build().map_err(|e| e.to_string())?;
         // Gamepads and audio are optional: the game runs without them.
         let gamepad_sys = sdl.gamepad().ok();
+        let joystick_sys = if cfg!(target_os = "android") { None } else { sdl.joystick().ok() };
         let audio_sys = sdl.audio().ok();
         let events = sdl.event_pump().map_err(|e| e.to_string())?;
         // Android: the panel's top refresh rate, unless the activity gave
@@ -307,6 +377,8 @@ impl Platform {
             video,
             gamepad_sys,
             gamepads: Vec::new(),
+            joystick_sys,
+            joysticks: Vec::new(),
             audio_sys,
             audio: None,
             events,
@@ -375,6 +447,7 @@ impl Platform {
     /// Handles pending events; returns them for the game.
     pub fn poll(&mut self) -> Vec<Event> {
         let mut out = Vec::new();
+        let mut joystick_used = false;
         for event in self.events.poll_iter() {
             match event {
                 SdlEvent::DropFile { filename, .. } => self.dropped.push(std::path::PathBuf::from(filename)),
@@ -422,6 +495,37 @@ impl Platform {
                 }
                 SdlEvent::GamepadRemoved { which, .. } => {
                     self.gamepads.retain(|p| p.id().ok() != Some(which));
+                }
+                SdlEvent::JoyDeviceAdded { which, .. } => {
+                    if let Some(sys) = &self.joystick_sys
+                        && !self.gamepad_sys.as_ref().is_some_and(|s| s.is_gamepad(which))
+                        && !self.joysticks.iter().any(|s| s.joystick.id() == which)
+                        && let Ok(joystick) = sys.open(which)
+                    {
+                        crate::log::breadcrumb(&format!(
+                            "joystick {:?}: {} axes, {} buttons, {} hats",
+                            joystick.name(),
+                            joystick.num_axes(),
+                            joystick.num_buttons(),
+                            joystick.num_hats()
+                        ));
+                        self.joysticks.push(Stick { joystick, centred: [false; 2] });
+                    }
+                }
+                SdlEvent::JoyDeviceRemoved { which, .. } => self.joysticks.retain(|s| s.joystick.id() != which),
+                // (A gamepad's come as joystick events too.)
+                SdlEvent::JoyButtonDown { which, .. } | SdlEvent::JoyHatMotion { which, .. } => {
+                    if self.joysticks.iter().any(|s| s.joystick.id() == which) {
+                        joystick_used = true;
+                    }
+                }
+                SdlEvent::JoyAxisMotion { which, axis_idx, value, .. } if axis_idx < 2 => {
+                    if let Some(s) = self.joysticks.iter_mut().find(|s| s.joystick.id() == which) {
+                        s.centred[axis_idx as usize] |= value.unsigned_abs() < 8000;
+                        if s.axis(axis_idx as u32).unsigned_abs() > 16000 {
+                            joystick_used = true;
+                        }
+                    }
                 }
                 // The last-used device: whatever the player touched last.
                 // Android's Back (a button, a gesture): its press and
@@ -475,6 +579,11 @@ impl Platform {
                 }
                 _ => {}
             }
+        }
+        if joystick_used {
+            self.last_device = Device::Gamepad;
+            self.mouse_travel = 0.0;
+            self.pad_style = super::PadStyle::Generic;
         }
         // The state rather than its events: a window comes back restored,
         // maximised or fullscreen. (Android has its background events.)
@@ -563,6 +672,7 @@ impl Platform {
             g.touchpad = touchpad_finger(pad);
             raw.gamepads.push(g);
         }
+        raw.gamepads.extend(self.joysticks.iter().map(Stick::state));
         let ms = self.events.mouse_state();
         // SDL gives the mouse in window points; the renderer works in pixels.
         let (pw, _) = self.window.size_in_pixels();
@@ -601,6 +711,48 @@ mod tests {
         assert!(ok(100, 100) && ok(-1200, 40) && ok(1800, 900));
         assert!(!ok(1900, 100) && !ok(100, 1060) && !ok(100, -40) && !ok(4000, 100) && !ok(-32000, -32000));
         assert!(!super::reachable(100, 100, 1280, &[]));
+    }
+
+    /// A stick SDL knows no gamepad mapping for still plays.
+    #[test]
+    fn an_unmapped_joystick_is_a_pad() {
+        use super::{Device, PadButton as B, Platform};
+        use sdl3::gamepad::{Axis, Button};
+        use sdl3::joystick::{HatState, JoystickType, VirtualJoystickDescription};
+        // No window system or focus needed.
+        sdl3::hint::set("SDL_VIDEO_DRIVER", "dummy");
+        sdl3::hint::set("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "1");
+        let mut p = Platform::new("test", 64, 64).unwrap();
+        let desc = VirtualJoystickDescription::new()
+            .name("Arcade stick")
+            .joystick_type(JoystickType::ArcadeStick)
+            .with_axes([Axis::LeftX, Axis::LeftY])
+            .with_buttons([Button::South, Button::RightShoulder])
+            .num_hats(1);
+        let sys = p.sdl.joystick().unwrap();
+        let stick = sys.attach_virtual_joystick(desc).unwrap();
+        p.poll();
+        assert_eq!((p.gamepads.len(), p.joysticks.len()), (0, 1));
+        assert!(p.last_device != Device::Gamepad);
+
+        let j = &p.joysticks[0].joystick;
+        j.set_virtual_axis(0, -32768).unwrap();
+        j.set_virtual_button(5, true).unwrap();
+        j.set_virtual_hat(0, HatState::RightUp).unwrap();
+        // The state is read at one poll and its events come with the next.
+        p.poll();
+        p.poll();
+        let raw = p.input();
+        assert!(raw.last_device == Device::Gamepad);
+        let g = raw.gamepads[0];
+        assert!(g.stick[0] < -0.9 && g.stick[1] == 0.0, "{:?}", g.stick);
+        for b in super::ALL_PAD {
+            assert_eq!(g.held(b), [B::RightShoulder, B::DpadUp, B::DpadRight].contains(&b), "{b:?}");
+        }
+        drop(stick);
+        p.poll();
+        p.poll();
+        assert!(p.joysticks.is_empty() && p.input().gamepads.is_empty());
     }
 }
 

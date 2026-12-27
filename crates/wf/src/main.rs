@@ -345,6 +345,10 @@ impl wf_engine::app::Game for WfGame {
             self.cx.ui.update(actions);
             // A forced guide device (screenshots) is the one the menus show.
             self.cx.ui.shown = self.cx.settings.guide_device;
+        } else {
+            // F12 and the menus' presses count once (1.08's WM_KEYDOWN).
+            self.cx.input.release_system_keys();
+            self.cx.ui.release_presses();
         }
         // Touch has no pause button: a new touch resumes a stopped game
         // (stopped when the app went to the background). The guide still
@@ -1086,5 +1090,22 @@ mod tests {
     fn window_icon_decodes() {
         let (w, h, rgba) = super::icon().expect("assets/icon/windows/wf_256.png");
         assert_eq!((w, h, rgba.len()), (256, 256, 256 * 256 * 4));
+    }
+
+    /// F12 on the tick the window loses the focus resets once.
+    #[test]
+    fn a_reset_is_not_held_without_focus() {
+        let mut input = super::game::input::Input::default();
+        let mut bindings = wf_engine::input::InputSystem::new(Default::default());
+        let mut raw = super::RawInput::default();
+        raw.keys[super::Key::F12 as usize] = true;
+        let layout = super::gfx::Layout::new([640.0, 480.0], (640, 480));
+        input.poll(&bindings.update(&raw, &layout));
+        assert!(input.reset_pressed);
+        input.release_system_keys();
+        assert!(!input.reset_pressed);
+        // Still held when the focus is back: no new press.
+        input.poll(&bindings.update(&raw, &layout));
+        assert!(!input.reset_pressed);
     }
 }

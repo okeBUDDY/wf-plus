@@ -440,6 +440,20 @@ impl UiInput {
         matches!(self.shown.unwrap_or(self.device), Device::Mouse | Device::Touch)
     }
 
+    /// Drops what lasts one tick, when the next is not polled (the window
+    /// lost the focus).
+    pub fn release_presses(&mut self) {
+        self.tab = 0;
+        self.tab_by = TabBy::None;
+        self.moved = false;
+        self.click = None;
+        self.right_click = None;
+        self.wheel = 0.0;
+        self.back = false;
+        self.start = false;
+        self.nav = 0;
+    }
+
     pub fn update(&mut self, a: &wf_engine::input::ActionState) {
         use wf_engine::platform::Key;
         self.ticks = self.ticks.wrapping_add(1);

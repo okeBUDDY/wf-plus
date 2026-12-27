@@ -136,6 +136,20 @@ impl Default for Bindings {
             (Source::Key(K::Down), A::Down),
             (Source::Key(K::Left), A::Left),
             (Source::Key(K::Right), A::Right),
+            // The numpad too, its corners two ways at once (HLKeyboard::Poll,
+            // 0x405c00).
+            (Source::Key(K::Numpad8), A::Up),
+            (Source::Key(K::Numpad2), A::Down),
+            (Source::Key(K::Numpad4), A::Left),
+            (Source::Key(K::Numpad6), A::Right),
+            (Source::Key(K::Numpad7), A::Up),
+            (Source::Key(K::Numpad7), A::Left),
+            (Source::Key(K::Numpad9), A::Up),
+            (Source::Key(K::Numpad9), A::Right),
+            (Source::Key(K::Numpad1), A::Down),
+            (Source::Key(K::Numpad1), A::Left),
+            (Source::Key(K::Numpad3), A::Down),
+            (Source::Key(K::Numpad3), A::Right),
             (Source::Key(K::Escape), A::Quit),
             (Source::Key(K::F12), A::Reset),
             (Source::Pad(P::DpadUp), A::Up),
@@ -361,6 +375,26 @@ mod tests {
         assert!(sys.update(&raw, &layout()).held(Action::SHOT));
         let raw = RawInput { mouse: MouseState { buttons: 1, ..Default::default() }, ..Default::default() };
         assert!(sys.update(&raw, &layout()).held(Action::SHOT));
+    }
+
+    #[test]
+    fn the_numpad_moves_and_its_corners_move_both_ways() {
+        let mut sys = InputSystem::default();
+        let ways = [
+            (Key::Numpad8, [0.0, -1.0]),
+            (Key::Numpad2, [0.0, 1.0]),
+            (Key::Numpad4, [-1.0, 0.0]),
+            (Key::Numpad6, [1.0, 0.0]),
+            (Key::Numpad7, [-1.0, -1.0]),
+            (Key::Numpad9, [1.0, -1.0]),
+            (Key::Numpad1, [-1.0, 1.0]),
+            (Key::Numpad3, [1.0, 1.0]),
+        ];
+        for (key, axis) in ways {
+            let mut raw = RawInput::default();
+            raw.keys[key as usize] = true;
+            assert_eq!(sys.update(&raw, &layout()).axis, axis, "{key:?}");
+        }
     }
 
     #[test]

@@ -330,6 +330,37 @@ impl Stick {
     }
 }
 
+/// Shows an error in the system's message box and waits until it is closed.
+pub fn error_box(title: &str, msg: &str) {
+    let msg = msg.replace('\0', " ");
+    if let Err(e) = sdl3::messagebox::show_simple_message_box(sdl3::messagebox::MessageBoxFlag::ERROR, title, &msg, None) {
+        crate::log::warn(&format!("no message box: {e}"));
+    }
+}
+
+/// The first crash's message.
+static PANIC: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+pub fn panic_message() -> String {
+    PANIC.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_else(|| "The game crashed.".into())
+}
+
+/// Keeps the message of a crash for the message box. A crash of another
+/// thread than this one (the audio's), which may end the process at once,
+/// is shown right away.
+pub fn install_panic_hook() {
+    let default = std::panic::take_hook();
+    let main = std::thread::current().id();
+    std::panic::set_hook(Box::new(move |info| {
+        default(info);
+        let msg = format!("The game crashed.\n\n{info}");
+        PANIC.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(|| msg.clone());
+        if std::thread::current().id() != main {
+            error_box("ERROR", &msg);
+        }
+    }));
+}
+
 impl Platform {
     /// Opens a resizable window of `width` x `height`.
     pub fn new(title: &str, width: u32, height: u32) -> Result<Self, String> {

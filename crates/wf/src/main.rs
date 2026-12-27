@@ -76,7 +76,9 @@ struct Options {
     /// Headless input: keys held on given frames.
     /// Keys held over frame ranges (FRAME or FIRST-LAST, inclusive).
     script: Vec<(u32, u32, Key)>,
-    /// Where wf.ini, wf.sco and rec/ live.
+    /// Where wf.ini and wf-plus.ini live, when not in `home`.
+    settings: Option<PathBuf>,
+    /// Where wf.sco and rec/ live (and wf.ini, see `settings`).
     home: PathBuf,
     /// Start in the art viewer instead of the title.
     viewer: bool,
@@ -110,7 +112,8 @@ fn usage() -> ! {
         "usage: wfplus [--version] [--data <data.bin>] [--home <dir>] [--size WxH] [--frames N --screenshot out.png]\n          [--fps-cap off|vsync|N] [--fullscreen|--borderless|--windowed] [--show-fps] [--perf-overlay] [--render-scale K] [--arena classic|hd]\n          [--sprite-cache on|off] [--analytic-shapes on|off] [--guide keyboard|gamepad|mouse|touch] [--caps desktop|android]\n          [--headless [--bench SECONDS] [--perf out.csv] --script FRAME[-LAST]:KEY,...] [--replay rec/<file>.rec] [--hash-log out.txt] [--viewer]\n\
          data.bin also comes from WF_DATA, else data.bin in the working directory, --home, next to the executable or in\n\
          Downloads, else wf108.zip (read in place) there; with none, a window asks for the download.\n\
-         The settings, scores and replays are kept in --home (WF_HOME, default: the current directory)."
+         The scores and replays are kept in --home (WF_HOME, default: the current directory), and so are the\n\
+         settings when it is given; else those are next to the executable."
     );
     std::process::exit(2);
 }
@@ -137,6 +140,7 @@ impl Options {
             caps: None,
             perf: None,
             script: Vec::new(),
+            settings: None,
             home: std::env::var_os("WF_HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(".")),
             viewer: false,
             replay: None,
@@ -147,13 +151,14 @@ impl Options {
 
 fn options() -> Options {
     let mut o = Options::new();
+    let mut home_given = std::env::var_os("WF_HOME").is_some();
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut value = || args.next().unwrap_or_else(|| usage());
         match a.as_str() {
             "--data" => o.data = Some(setup::Found::File(value().into())),
             "--headless" => o.headless = true,
-            "--home" => o.home = value().into(),
+            "--home" => (o.home, home_given) = (value().into(), true),
             "--viewer" => o.viewer = true,
             "--version" => {
                 println!("{}", app_info::version_line());
@@ -223,12 +228,38 @@ fn options() -> Options {
     if o.data.is_none() {
         o.data = setup::search(&data_dirs(&o.home));
     }
+    // (Android's folder is the activity's, below.)
+    if !home_given && cfg!(not(target_os = "android")) {
+        let program = std::env::current_exe().ok().and_then(|p| p.parent().map(std::path::Path::to_path_buf));
+        o.settings = program.filter(|p| settings_beside_program(p, &o.home));
+    }
     #[cfg(target_os = "android")]
     {
         let (data, home) = platform::android::paths();
         (o.data, o.home) = (data.map(setup::Found::File), home);
     }
     o
+}
+
+/// Whether the settings go in `program`, the executable's folder, as the
+/// original's wf.ini does (Profile::Open 0x406910), and not in `home`, the
+/// folder the game was started from. Two exceptions keep a player's
+/// settings: a file only `home` has (WF+ up to 1.2.0 wrote it there) stays
+/// in use, and so does `home` when `program` can't be written to.
+fn settings_beside_program(program: &std::path::Path, home: &std::path::Path) -> bool {
+    let has = |dir: &std::path::Path| ["wf.ini", "wf-plus.ini"].iter().any(|f| dir.join(f).is_file());
+    if has(program) {
+        return true;
+    }
+    if has(home) {
+        return false;
+    }
+    let probe = program.join(format!(".wfplus-{}.tmp", std::process::id()));
+    let writable = std::fs::File::create_new(&probe).is_ok();
+    if writable {
+        let _ = std::fs::remove_file(&probe);
+    }
+    writable
 }
 
 /// Where the game data is looked for: the working directory, the home
@@ -280,7 +311,7 @@ fn startup(o: &Options, art: art::Art) -> Result<(Cx, App), String> {
     game::time::set_utc_offset(platform::sdl::local_utc_offset());
     #[cfg(target_arch = "wasm32")]
     game::time::set_utc_offset(platform::web::local_utc_offset());
-    cx.open_home(o.home.clone());
+    cx.open_home(o.home.clone(), o.settings.as_ref().unwrap_or(&o.home));
     if let Some(caps) = o.caps {
         cx.settings.set_caps(caps);
     }
@@ -1118,5 +1149,24 @@ mod tests {
         // Still held when the focus is back: no new press.
         input.poll(&bindings.update(&raw, &layout));
         assert!(!input.reset_pressed);
+    }
+
+    /// The settings are the program folder's, unless only the start folder
+    /// has them or the program folder can't be written to.
+    #[test]
+    fn settings_live_beside_the_program() {
+        let top = std::env::temp_dir().join(format!("wf-settings-{}", std::process::id()));
+        let (program, home) = (top.join("program"), top.join("home"));
+        std::fs::create_dir_all(&program).unwrap();
+        std::fs::create_dir_all(&home).unwrap();
+        let beside = || super::settings_beside_program(&program, &home);
+        assert!(beside());
+        assert_eq!(std::fs::read_dir(&program).unwrap().count(), 0, "the write test is removed");
+        std::fs::write(home.join("wf.ini"), "").unwrap();
+        assert!(!beside());
+        std::fs::write(program.join("wf.ini"), "").unwrap();
+        assert!(beside());
+        std::fs::remove_dir_all(&top).unwrap();
+        assert!(!beside(), "no such folder to write to");
     }
 }

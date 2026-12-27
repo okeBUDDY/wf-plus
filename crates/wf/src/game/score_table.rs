@@ -26,11 +26,14 @@ pub struct ScoreTable {
     pub arenas: Option<[[u16; 2]; ENTRIES]>,
     /// The arena of the entry `insert` adds.
     pub arena: [u16; 2],
+    /// The file was broken and was made anew: the title says so (the
+    /// original's MessageBox).
+    pub broken: bool,
 }
 
 impl Default for ScoreTable {
     fn default() -> Self {
-        ScoreTable { rules: GameRules::default(), entries: [ScoreEntry::default(); ENTRIES], rank: -1, path: None, arenas: None, arena: [640, 480] }
+        ScoreTable { rules: GameRules::default(), entries: [ScoreEntry::default(); ENTRIES], rank: -1, path: None, arenas: None, arena: [640, 480], broken: false }
     }
 }
 
@@ -164,6 +167,7 @@ impl ScoreTable {
     /// Recover (0x421330).
     fn recover(&mut self) {
         crate::log::warn("Score data was broken.");
+        self.broken = true;
         self.reset();
         self.save();
     }
@@ -247,7 +251,7 @@ impl ScoreTable {
     /// of the old .ini file.
     fn import(&mut self, profile: &mut Profile) {
         let Some(path) = &self.path else { return };
-        if path.exists() {
+        if wf_engine::fs::is_file(path) {
             return;
         }
         profile.set_section("Score");
@@ -277,7 +281,7 @@ impl ScoreTable {
         self.arenas = Some([[0; 2]; ENTRIES]);
         self.path = Some(path.clone());
         self.reset();
-        if !path.exists() && !self.save() {
+        if !wf_engine::fs::is_file(&path) && !self.save() {
             self.path = None;
         }
     }

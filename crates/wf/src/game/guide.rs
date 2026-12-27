@@ -217,8 +217,33 @@ fn draw_fire_button(cx: &mut Cx) {
     cx.hud.boxes.push(("fire", [x0, y0, x1, y1]));
 }
 
+/// The notice that a score file was broken (ScoreTable::Recover's
+/// MessageBox, 0x421330), along the top of the title and the menus.
+/// Nothing waits for it: a message window would need a keyboard or a mouse.
+fn draw_score_notice(cx: &mut Cx) {
+    for scores in [&mut cx.scores, &mut cx.scores_alt] {
+        if std::mem::take(&mut scores.broken) {
+            cx.score_notice = 600;
+        }
+    }
+    if cx.score_notice == 0 || !cx.draw.menu {
+        return;
+    }
+    cx.score_notice -= 1;
+    let text = b"SCORE DATA WAS BROKEN. THE SCORES WERE RESET.";
+    let [left, top, width, _] = cx.window_view();
+    let bottom = top + STRIP;
+    cx.draw.set_pass(Pass::Overlay);
+    let quad = [[left, top], [left + width, top], [left, bottom], [left + width, bottom]];
+    cx.draw.shape(Primitive::TriangleStrip, &Transform::IDENTITY, &quad, Argb(0xc0a0_0000), Blend::Normal);
+    let x = left + (width - 8.0 * text.len() as f32) * 0.5;
+    cx.fonts.small_text.print(&mut cx.draw, x, top + 6.0, text, None, Argb::WHITE, -1, Blend::Normal);
+    cx.draw.set_pass(Pass::Arena);
+}
+
 /// Draws the guide and the FPS counter (after the frame's other draws).
 pub fn draw(cx: &mut Cx) {
+    draw_score_notice(cx);
     if cx.input.steer.fire_button.is_some() {
         cx.draw.set_pass(Pass::Overlay);
         draw_fire_button(cx);

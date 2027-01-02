@@ -1,0 +1,66 @@
+This license covers only the original work in this repository:
+
+  crates/wf-art/, crates/wf-cook/
+  crates/wf-engine/       except the files listed below
+  crates/wf/              Cargo.toml, build.rs, windows_resource.rs, and in
+                          src/: android.rs, app_info.rs, art.rs,
+                          data_import.rs, lib.rs, main.rs, setup.rs and web.rs
+  crates/wf/src/game/     only debug.rs, guide.rs, pointer.rs, settings.rs and
+                          viewer.rs
+  android/                except the files listed below
+  web/, scripts/, tools/, licenses/about.hbs, README.md, assets/icon/README.md,
+  Cargo.toml, Cargo.lock, about.toml and .gitignore
+
+It does not cover:
+
+  crates/wf/src/game/ (the other files), crates/wf/src/data/ and
+  crates/wf/src/shape_table.rs
+                          The game's code, ported from a decompilation of
+                          Warning Forever. The rights to the game belong to
+                          its author, Hikoza T. Ohkubo. No license is granted.
+  crates/wf-engine/src/   audio/mod.rs, audio/seq.rs and gfx/transform.rs,
+                          ported from the same decompilation. No license is
+                          granted.
+  assets/1.08/            Art redrawn from, or copied out of, the game. No
+                          license is granted.
+  The icons in assets/icon/, the ic_launcher images in android/, and the logo
+  and title in web/index.html
+                          Drawn after the game's icon, logo and font. No
+                          license is granted.
+  docs/                   Screenshots of the game's art, and the title image.
+                          No license is granted.
+  android/app/src/main/java/org/libsdl/, android/app/proguard-rules.pro
+                          From SDL, under its own license (zlib).
+  licenses/THIRD-PARTY-LICENSES.txt
+                          The licenses of the software the builds contain.
+
+It gives no rights to Warning Forever itself, including code, tables,
+constants, shapes, names, strings and other data in the covered files that
+come from the game. Comments there often cite the address in the game's exe.
+
+The builds contain both kinds of work, so they are not under this license as
+a whole.
+
+-------------------------------------------------------------------------------
+
+MIT License
+
+Copyright (c) 2026 okeBUDDY
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

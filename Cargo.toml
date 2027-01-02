@@ -5,8 +5,8 @@ default-members = ["crates/wf"]
 
 [workspace.package]
 edition = "2024"
-# Warning Forever+'s version (crates/wf/src/app_info.rs). No licence: see
-# the README's Licence section.
+# Warning Forever+'s version (crates/wf/src/app_info.rs). No `license`
+# key: the MIT licence covers only part of the code, see LICENSE.
 version = "1.3.0"
 publish = false
 

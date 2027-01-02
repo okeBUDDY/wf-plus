@@ -391,11 +391,14 @@ thin quads. Both are on by default; `sprite_cache = off` or
 
 ## Licence
 
-There is no licence for this repository. Warning Forever+ is a port of the
-code and art of Warning Forever (© Hikoza T. Ohkubo, Hikware), made from an
-unofficial decompilation, so it is not ours to license: all rights stay with
-their respective owners. The art in [`assets/1.08`](assets/1.08) is redrawn
-from, or copied out of, version 1.08.
+Our original work (the renderer, the engine, the art cooker, the platform code, the
+build scripts and this README) is under the MIT licence; [LICENSE](LICENSE) lists the
+files. It does not cover the game's code, ported from an unofficial decompilation of
+Warning Forever (© Hikoza T. Ohkubo, Hikware), nor the art in
+[`assets/1.08`](assets/1.08), the icon and the images in `docs/`, which are redrawn from,
+copied out of or show version 1.08. That is not ours to license: all rights stay with
+their respective owners, and no licence is granted for it. The builds contain both, so
+they are not under the MIT licence as a whole.
 
 The third-party software the builds contain (SDL3, wgpu and the other Rust
 crates) is under its own licences, collected in
